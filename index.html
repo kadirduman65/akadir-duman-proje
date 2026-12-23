@@ -4,7 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>A.Kadir Duman — Elektrik Dağıtım Proje Yönetimi</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
   <style>
     :root {
       --navy-950: #07192d;
@@ -54,7 +55,7 @@
       border-radius: 4px;
       font-size: .78rem;
     }
-    .container { max-width: 1220px; margin: 20px auto; padding: 0 16px; }
+    .container { max-width: 1260px; margin: 20px auto; padding: 0 16px; }
     .panel {
       background: var(--surface);
       border: 1px solid #cbd5e1;
@@ -87,24 +88,15 @@
     .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
     .tab.active { background: var(--navy-950); color: #fff; }
 
-    .a4-frame {
-      width: 794px;
-      max-width: 100%;
-      margin: 0 auto;
+    .pafta-frame {
+      width: 100%;
       background: #fff;
-      padding: 18px;
+      padding: 16px;
       border: 1.5px solid var(--line);
-      box-shadow: 0 10px 28px rgba(7, 25, 45, .16);
+      box-shadow: 0 10px 28px rgba(7, 25, 45, .14);
       display: flex;
       flex-direction: column;
       gap: 10px;
-    }
-    .a4-frame.pdf-export-mode {
-      width: 794px !important;
-      max-width: 794px !important;
-      padding: 16px !important;
-      box-shadow: none !important;
-      gap: 8px !important;
     }
     .sheet-titlebar {
       display: flex;
@@ -116,24 +108,21 @@
       background: #f8fafc;
     }
     .sheet-titlebar h3 { margin: 0; font-size: 1rem; color: var(--navy-950); }
-    .sheet-meta { font-size: .74rem; color: var(--slate-700); line-height: 1.4; }
+    .sheet-meta { font-size: .76rem; color: var(--slate-700); line-height: 1.4; }
     .kroki-box {
       border: 1.5px solid var(--line);
       background: #fff;
       padding: 6px;
-      overflow: hidden;
+      overflow: auto;
     }
-    .kroki-box svg { width: 100%; height: auto; max-height: 430px; display: block; }
-    .spec-table { width: 100%; border-collapse: collapse; font-size: .7rem; }
+    .kroki-box svg { width: 100%; height: auto; min-height: 360px; display: block; }
+    .spec-table { width: 100%; border-collapse: collapse; font-size: .74rem; }
     .spec-table th, .spec-table td {
-      border: 1px solid var(--line); padding: 4px 5px; text-align: left; vertical-align: top;
+      border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top;
     }
     .spec-table th { background: var(--navy-900); color: #fff; font-weight: 700; text-transform: uppercase; }
-    .a4-frame.pdf-export-mode .spec-table { font-size: 9.5px !important; }
-    .a4-frame.pdf-export-mode .spec-table th,
-    .a4-frame.pdf-export-mode .spec-table td { padding: 3px 4px !important; }
     .sheet-footer {
-      border: 1.5px solid var(--line); padding: 6px 10px; font-size: .72rem;
+      border: 1.5px solid var(--line); padding: 6px 10px; font-size: .74rem;
       display: flex; justify-content: space-between; background: #f8fafc;
     }
     .modal-backdrop {
@@ -149,18 +138,10 @@
       color: #fff; border-left: 4px solid var(--amber); padding: 10px 16px;
       border-radius: 4px; z-index: 90; font-size: .88rem;
     }
-    @page { size: A4 portrait; margin: 6mm; }
-    @media print {
-      .no-print { display: none !important; }
-      body { background: #fff; margin: 0; }
-      .container { max-width: none; margin: 0; padding: 0; }
-      .panel { border: 0; padding: 0; margin: 0; }
-      .a4-frame { width: 100%; box-shadow: none; padding: 4mm; page-break-inside: avoid; }
-    }
   </style>
 </head>
 <body>
-  <header class="topbar no-print">
+  <header class="topbar">
     <div class="brand">
       <span class="brand-mark">VEDAŞ / AKD</span>
       <span>A.Kadir Duman — Dağıtım Proje Sistemi</span>
@@ -195,7 +176,7 @@
     </section>
 
     <section id="detailView" class="hidden">
-      <div class="panel no-print">
+      <div class="panel">
         <div class="row" style="justify-content:space-between;">
           <div class="row">
             <button class="btn-outline" onclick="showView('projectsView')">← Projeler</button>
@@ -205,18 +186,18 @@
             <button class="btn-outline" onclick="openEditProjectModal()">Düzenle</button>
             <button class="btn-teal" onclick="openPoleModal()">Direk Ekle</button>
             <button class="btn-navy" onclick="goToProjectMaps()">Konuma Git</button>
-            <button class="btn-amber" onclick="exportPdf()">PDF Aktar (A4)</button>
+            <button class="btn-amber" onclick="exportPdf()">PDF Aktar (A3 Tek Pafta)</button>
           </div>
         </div>
       </div>
 
-      <div class="tabs no-print">
-        <button class="btn-outline tab active" id="tabSketchBtn" onclick="switchDetailTab('sketch')">A4 Mühendislik Krokisi</button>
+      <div class="tabs">
+        <button class="btn-outline tab active" id="tabSketchBtn" onclick="switchDetailTab('sketch')">Mühendislik Krokisi</button>
         <button class="btn-outline tab" id="tabGpsBtn" onclick="switchDetailTab('gps')">GPS / Konum</button>
       </div>
 
       <div id="sketchTab">
-        <div class="a4-frame" id="a4-document">
+        <div class="pafta-frame" id="a4-document">
           <div class="sheet-titlebar">
             <div>
               <h3>A.KADIR DUMAN — ŞEBEKE DİREK &amp; ÇATAL KROKİSİ</h3>
@@ -248,7 +229,7 @@
 
           <div class="sheet-footer">
             <span id="pdfOwner"></span>
-            <span>Ölçek: Şematik (A4 Tek Pafta)</span>
+            <span>Pafta: A3 Yatay (Tek Sayfa Tam Kroki)</span>
           </div>
         </div>
       </div>
@@ -297,9 +278,26 @@
       "G-P 400/350 (113,85 kg)", "G-ÇP 200/150 (125,79 kg)", "G-ÇP 250/200 (166,28 kg)",
       "G-ÇP 300/250 (179,51 kg)", "G-ÇP 350/300 (206,37 kg)", "G-ÇP 400/350 (233,23 kg)"
     ];
-    const CONDUCTOR_TYPES = ["2 X 16 + 25 mm²", "3 X 16 / 16 + 25 mm²", "3 X 25 / 16 + 35 mm²", "3*70"];
+    const CONDUCTOR_TYPES = [
+      "2 X 16 + 25 mm²",
+      "3 X 16 / 16 + 25 mm²",
+      "3 X 25 / 16 + 35 mm²",
+      "3*50",
+      "3*70"
+    ];
     const WATT_OPTIONS = ["70W", "100W", "150W", "250W", "400W"];
-    const STORAGE_KEY = "akd_pro_v3";
+    const STORAGE_KEY = "akd_pro_v5";
+
+    function asciiSafe(str) {
+      return String(str ?? "")
+        .replace(/ğ/g, "g").replace(/Ğ/g, "G")
+        .replace(/ü/g, "u").replace(/Ü/g, "U")
+        .replace(/ş/g, "s").replace(/Ş/g, "S")
+        .replace(/ı/g, "i").replace(/İ/g, "I")
+        .replace(/ö/g, "o").replace(/Ö/g, "O")
+        .replace(/ç/g, "c").replace(/Ç/g, "C")
+        .replace(/²/g, "2");
+    }
 
     function getDeviceId() {
       let id = localStorage.getItem("akd_device_id");
@@ -317,7 +315,7 @@
           lat: 38.4891, lng: 43.3832, deletedAt: null, deletedBy: null,
           poles: [
             { id: "p1", no: 1, parentNo: null, tag: "767585", poleType: POLE_TYPES[2], consoleType: CONSOLE_TYPES[0], consoleCount: 2, armature: "Var", watt: "70W", meterCount: 1, meterMt: 15, meterPhase: "Monofaz", subCount: 2, subMt: 20, subPhase: "Trifaz", conductor: "2 X 16 + 25 mm²" },
-            { id: "p2", no: 2, parentNo: 1, tag: "767586", poleType: POLE_TYPES[0], consoleType: CONSOLE_TYPES[1], consoleCount: 1, armature: "Yok", watt: "", meterCount: 0, meterMt: 1, meterPhase: "Monofaz", subCount: 1, subMt: 10, subPhase: "Monofaz", conductor: "2 X 16 + 25 mm²" },
+            { id: "p2", no: 2, parentNo: 1, tag: "767586", poleType: POLE_TYPES[0], consoleType: CONSOLE_TYPES[1], consoleCount: 1, armature: "Yok", watt: "", meterCount: 0, meterMt: 1, meterPhase: "Monofaz", subCount: 1, subMt: 10, subPhase: "Monofaz", conductor: "3*50" },
             { id: "p3", no: 3, parentNo: 1, tag: "767587", poleType: POLE_TYPES[1], consoleType: CONSOLE_TYPES[2], consoleCount: 1, armature: "Var", watt: "150W", meterCount: 2, meterMt: 25, meterPhase: "Trifaz", subCount: 0, subMt: 1, subPhase: "Trifaz", conductor: "3*70" }
           ]
         }]
@@ -334,7 +332,7 @@
     function saveState() { purgeExpiredTrash(); localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
     function showToast(msg) {
       const t = document.getElementById("toast"); t.textContent = msg; t.classList.remove("hidden");
-      clearTimeout(window._tt); window._tt = setTimeout(() => t.classList.add("hidden"), 2600);
+      clearTimeout(window._tt); window._tt = setTimeout(() => t.classList.add("hidden"), 2800);
     }
 
     document.getElementById("deviceCodeText").textContent = getDeviceId();
@@ -420,6 +418,33 @@
     }
     function openProject(id) { activeProjectId = id; showView("detailView"); }
     const currentProject = () => state.projects.find(p => p.id === activeProjectId);
+
+    function computeLayout(poles) {
+      const coords = {};
+      const depthOf = (pole, seen = new Set()) => {
+        if (!pole.parentNo || seen.has(pole.no)) return 0;
+        seen.add(pole.no);
+        const parent = poles.find(x => x.no === pole.parentNo);
+        return parent ? depthOf(parent, seen) + 1 : 0;
+      };
+      const byDepth = {};
+      poles.forEach(pole => {
+        const d = depthOf(pole);
+        (byDepth[d] = byDepth[d] || []).push(pole);
+      });
+      const colStep = 210, rowStep = 110, padX = 95, padY = 75;
+      let maxX = 900, maxY = 340;
+      Object.entries(byDepth).forEach(([d, arr]) => {
+        const x = padX + Number(d) * colStep;
+        arr.forEach((pole, idx) => {
+          const y = padY + idx * rowStep;
+          coords[pole.no] = { x, y };
+          maxX = Math.max(maxX, x + 130);
+          maxY = Math.max(maxY, y + 75);
+        });
+      });
+      return { coords, maxX, maxY };
+    }
 
     function renderDetail() {
       const p = currentProject(); if (!p) return showView("projectsView");
@@ -518,29 +543,7 @@
     function renderSketch(p) {
       const svg = document.getElementById("krokiSvg");
       const poles = p.poles || [];
-      const coords = {};
-      const depthOf = (pole, seen = new Set()) => {
-        if (!pole.parentNo || seen.has(pole.no)) return 0;
-        seen.add(pole.no);
-        const parent = poles.find(x => x.no === pole.parentNo);
-        return parent ? depthOf(parent, seen) + 1 : 0;
-      };
-      const byDepth = {};
-      poles.forEach(pole => {
-        const d = depthOf(pole);
-        (byDepth[d] = byDepth[d] || []).push(pole);
-      });
-      const colStep = 200, rowStep = 105, padX = 85, padY = 75;
-      let maxX = 760, maxY = 280;
-      Object.entries(byDepth).forEach(([d, arr]) => {
-        const x = padX + Number(d) * colStep;
-        arr.forEach((pole, idx) => {
-          const y = padY + idx * rowStep;
-          coords[pole.no] = { x, y };
-          maxX = Math.max(maxX, x + 120);
-          maxY = Math.max(maxY, y + 70);
-        });
-      });
+      const { coords, maxX, maxY } = computeLayout(poles);
 
       svg.setAttribute("viewBox", `0 0 ${maxX} ${maxY}`);
       const grid = `<defs><pattern id="engGrid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M 24 0 L 0 0 0 24" fill="none" stroke="#e2e8f0" stroke-width="0.8"/></pattern></defs><rect width="${maxX}" height="${maxY}" fill="url(#engGrid)"/>`;
@@ -551,7 +554,7 @@
         const midX = (a.x + b.x) / 2, midY = (a.y + b.y) / 2;
         return `
           <path d="M ${a.x} ${a.y} L ${midX} ${a.y} L ${midX} ${b.y} L ${b.x} ${b.y}" fill="none" stroke="#0b2545" stroke-width="2.4"/>
-          <rect x="${midX - 58}" y="${midY - 11}" width="116" height="16" fill="#fff" stroke="#64748b" stroke-width="0.8"/>
+          <rect x="${midX - 62}" y="${midY - 11}" width="124" height="16" fill="#fff" stroke="#64748b" stroke-width="0.8"/>
           <text x="${midX}" y="${midY}" font-size="9.5" font-weight="700" fill="#07192d" text-anchor="middle">${pole.conductor}</text>
         `;
       }).join("");
@@ -560,11 +563,11 @@
         const c = coords[pole.no];
         return `
           <g style="cursor:pointer" onclick="openPoleModal('${pole.id}')">
-            <rect x="${c.x - 36}" y="${c.y - 24}" width="72" height="48" rx="3" fill="#fff" stroke="#0b2545" stroke-width="2"/>
-            <line x1="${c.x - 36}" y1="${c.y - 6}" x2="${c.x + 36}" y2="${c.y - 6}" stroke="#0b2545" stroke-width="1"/>
+            <rect x="${c.x - 38}" y="${c.y - 25}" width="76" height="50" rx="3" fill="#fff" stroke="#0b2545" stroke-width="2"/>
+            <line x1="${c.x - 38}" y1="${c.y - 6}" x2="${c.x + 38}" y2="${c.y - 6}" stroke="#0b2545" stroke-width="1"/>
             <text x="${c.x}" y="${c.y - 11}" font-size="10.5" font-weight="800" fill="#07192d" text-anchor="middle">NO ${pole.no}</text>
             <text x="${c.x}" y="${c.y + 8}" font-size="9" fill="#334155" text-anchor="middle">${pole.tag || "-"}</text>
-            <text x="${c.x}" y="${c.y + 20}" font-size="8" fill="#0f766e" text-anchor="middle">${pole.parentNo ? "Çıkış:" + pole.parentNo : "ANA"}</text>
+            <text x="${c.x}" y="${c.y + 20}" font-size="8" fill="#0f766e" text-anchor="middle">${pole.parentNo ? "Cikis:" + pole.parentNo : "ANA"}</text>
           </g>
         `;
       }).join("");
@@ -597,74 +600,116 @@
       }, () => showToast("Konum izni yok."));
     }
 
-    async function exportPdf() {
+    function exportPdf() {
       const p = currentProject();
-      const src = document.getElementById("a4-document");
-      if (!p || !src || typeof html2pdf !== "function") {
-        window.print();
-        return;
+      if (!p || !window.jspdf?.jsPDF) { window.print(); return; }
+
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a3" });
+      const pageW = 420, pageH = 297, margin = 10;
+
+      doc.setDrawColor(11, 37, 69);
+      doc.setLineWidth(0.8);
+      doc.rect(margin, margin, pageW - margin * 2, pageH - margin * 2);
+
+      doc.setFillColor(11, 37, 69);
+      doc.rect(margin, margin, pageW - margin * 2, 14, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(12);
+      doc.text(asciiSafe(`A.KADIR DUMAN - SEBEKE DIREK & CATAL KROKISI  |  ${p.code} - ${p.name}`), margin + 5, margin + 9);
+      doc.setFontSize(9);
+      doc.text(asciiSafe(`GPS: ${p.lat ?? "-"}, ${p.lng ?? "-"}  |  Sahibi: ${p.ownerUid}`), pageW - margin - 5, margin + 9, { align: "right" });
+
+      const poles = p.poles || [];
+      const { coords, maxX, maxY } = computeLayout(poles);
+      const boxX = margin + 4, boxY = margin + 18;
+      const boxW = pageW - (margin + 4) * 2;
+      const tableReserve = poles.length > 0 ? Math.min(82, 16 + poles.length * 6.5) : 14;
+      const boxH = Math.max(95, pageH - margin - 14 - boxY - tableReserve);
+
+      doc.setDrawColor(30, 41, 59);
+      doc.setLineWidth(0.4);
+      doc.rect(boxX, boxY, boxW, boxH);
+
+      const scale = Math.min((boxW - 12) / maxX, (boxH - 12) / maxY);
+      const offX = boxX + (boxW - maxX * scale) / 2;
+      const offY = boxY + (boxH - maxY * scale) / 2;
+
+      doc.setDrawColor(11, 37, 69);
+      doc.setLineWidth(0.7);
+      poles.forEach(pole => {
+        if (!pole.parentNo || !coords[pole.parentNo]) return;
+        const a = coords[pole.parentNo], b = coords[pole.no];
+        const x1 = offX + a.x * scale, y1 = offY + a.y * scale;
+        const x2 = offX + b.x * scale, y2 = offY + b.y * scale;
+        const mx = (x1 + x2) / 2;
+        doc.line(x1, y1, mx, y1);
+        doc.line(mx, y1, mx, y2);
+        doc.line(mx, y2, x2, y2);
+
+        const condTxt = asciiSafe(pole.conductor);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(7.5);
+        doc.setFillColor(255, 255, 255);
+        const tw = doc.getTextWidth(condTxt) + 4;
+        doc.rect(mx - tw / 2, (y1 + y2) / 2 - 3.5, tw, 5, "F");
+        doc.setTextColor(7, 25, 45);
+        doc.text(condTxt, mx, (y1 + y2) / 2, { align: "center" });
+      });
+
+      poles.forEach(pole => {
+        const c = coords[pole.no];
+        const cx = offX + c.x * scale, cy = offY + c.y * scale;
+        const rw = 26, rh = 15;
+        doc.setFillColor(255, 255, 255);
+        doc.setDrawColor(11, 37, 69);
+        doc.setLineWidth(0.6);
+        doc.rect(cx - rw / 2, cy - rh / 2, rw, rh, "FD");
+        doc.line(cx - rw / 2, cy - 2, cx + rw / 2, cy - 2);
+
+        doc.setTextColor(7, 25, 45);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(7.5);
+        doc.text(`NO ${pole.no}`, cx, cy - 3.5, { align: "center" });
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(6.5);
+        doc.text(asciiSafe(pole.tag || "-"), cx, cy + 2.2, { align: "center" });
+        doc.setTextColor(15, 118, 110);
+        doc.text(pole.parentNo ? `Cikis:${pole.parentNo}` : "ANA", cx, cy + 6.3, { align: "center" });
+      });
+
+      const tableRows = poles.map(pole => [
+        String(pole.no),
+        pole.parentNo ? `No ${pole.parentNo}` : "Ana",
+        asciiSafe(pole.tag || "-"),
+        asciiSafe(pole.poleType),
+        asciiSafe(`${pole.consoleType} (${pole.consoleCount})`),
+        asciiSafe(`${pole.armature}${pole.armature === "Var" ? " / " + pole.watt : ""}`),
+        asciiSafe(`${pole.meterCount} (${pole.meterMt}m, ${pole.meterPhase})`),
+        asciiSafe(`${pole.subCount} (${pole.subMt}m, ${pole.subPhase})`),
+        asciiSafe(pole.conductor)
+      ]);
+
+      if (typeof doc.autoTable === "function") {
+        doc.autoTable({
+          startY: boxY + boxH + 3,
+          margin: { left: boxX, right: boxX, bottom: margin + 10 },
+          head: [["No", "Cikis", "Etiket", "Direk", "Konsol", "Armatur", "Sayac", "Abone", "Iletken"]],
+          body: tableRows,
+          styles: { fontSize: 7.2, cellPadding: 1.5, lineColor: [30, 41, 59], lineWidth: 0.25, textColor: [15, 23, 42] },
+          headStyles: { fillColor: [11, 37, 69], textColor: [255, 255, 255], fontSize: 7.5 }
+        });
       }
 
-      const host = document.createElement("div");
-      host.style.cssText = "position:fixed;left:-10000px;top:0;width:794px;background:#fff;z-index:-1;";
-      const clone = src.cloneNode(true);
-      clone.classList.add("pdf-export-mode");
+      doc.setTextColor(51, 65, 85);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      doc.text(asciiSafe(`Pafta: A3 Yatay (Tek Sayfa)  |  Direk Sayisi: ${poles.length}`), margin + 5, pageH - margin - 3.5);
+      doc.text("A.Kadir Duman", pageW - margin - 5, pageH - margin - 3.5, { align: "right" });
 
-      const origSvg = src.querySelector("#krokiSvg");
-      const cloneSvg = clone.querySelector("#krokiSvg");
-      if (origSvg && cloneSvg) {
-        const vb = (origSvg.getAttribute("viewBox") || "0 0 794 340").split(" ").map(Number);
-        const vbW = vb[2] || 794;
-        const vbH = vb[3] || 340;
-        const targetW = 748;
-        const targetH = Math.min(420, Math.round((vbH / vbW) * targetW));
-        cloneSvg.setAttribute("width", String(targetW));
-        cloneSvg.setAttribute("height", String(targetH));
-        cloneSvg.style.width = targetW + "px";
-        cloneSvg.style.height = targetH + "px";
-      }
-
-      host.appendChild(clone);
-      document.body.appendChild(host);
-
-      try {
-        const worker = html2pdf().set({
-          margin: 0,
-          filename: `${p.code}_A_Kadir_Duman_A4.pdf`,
-          image: { type: "jpeg", quality: 0.98 },
-          html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff", windowWidth: 794 },
-          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
-        }).from(clone);
-
-        const canvas = await worker.toCanvas().get("canvas");
-        const pdf = await worker.toPdf().get("pdf");
-        const pageW = pdf.internal.pageSize.getWidth();
-        const pageH = pdf.internal.pageSize.getHeight();
-        const pad = 6;
-        const availW = pageW - pad * 2;
-        const availH = pageH - pad * 2;
-
-        const imgRatio = canvas.width / canvas.height;
-        const pageRatio = availW / availH;
-        let drawW = availW;
-        let drawH = availH;
-        if (imgRatio > pageRatio) drawH = availW / imgRatio;
-        else drawW = availH * imgRatio;
-
-        const x = (pageW - drawW) / 2;
-        const y = pad;
-        const imgData = canvas.toDataURL("image/jpeg", 0.98);
-        pdf.deletePage(1);
-        pdf.addPage("a4", "portrait");
-        pdf.addImage(imgData, "JPEG", x, y, drawW, drawH);
-        pdf.save(`${p.code}_A_Kadir_Duman_A4.pdf`);
-        showToast("Tek sayfa A4 PDF indirildi.");
-      } catch (err) {
-        console.error(err);
-        window.print();
-      } finally {
-        host.remove();
-      }
+      doc.save(`${p.code}_A_Kadir_Duman_A3.pdf`);
+      showToast("Tek sayfa A3 PDF indirildi.");
     }
 
     function openAdmin() { if (state.session?.role === "admin") showView("adminView"); }

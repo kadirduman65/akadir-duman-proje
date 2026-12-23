@@ -6,6 +6,8 @@
   <title>A.Kadir Duman — Elektrik Dağıtım Proje Yönetimi</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
   <style>
     :root {
       --navy-950: #07192d;
@@ -107,6 +109,8 @@
     .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
     .tab.active { background: var(--navy-950); color: #fff; }
 
+    .team-box { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
     .pafta-frame {
       width: 100%;
       background: #fff;
@@ -164,13 +168,12 @@
     <div class="brand">
       <span class="brand-mark">UKUFA</span>
       <span>A.Kadir Duman — Dağıtım Proje Sistemi</span>
-      <span class="pill" id="modePill">Yetki Kontrollü</span>
+      <span class="pill" id="modePill">Canlı Senkron</span>
     </div>
     <div class="row" id="sessionBar"></div>
   </header>
 
   <main class="container">
-    <!-- Yetkisiz Erişim / Hata Ekranı -->
     <section class="error-panel hidden" id="deniedView">
       <div class="error-code">HATA 403 — YETKİSİZ ERİŞİM</div>
       <h2 style="margin:0 0 8px;color:var(--danger);">Bu Sisteme Giriş Yetkiniz Yok</h2>
@@ -181,7 +184,6 @@
       <button class="btn-navy" onclick="showView('loginView')">Giriş Ekranına Dön</button>
     </section>
 
-    <!-- Giriş -->
     <section class="panel" id="loginView" style="max-width:440px;margin:48px auto;">
       <h2 style="margin-top:0;color:var(--navy-950);">Saha / Mühendislik Girişi</h2>
       <p style="font-size:.86rem;color:var(--slate-700);">Cihaz Kimliği: <strong id="deviceCodeText"></strong></p>
@@ -190,7 +192,6 @@
       <button class="btn-navy" style="width:100%;" onclick="handleLogin()">Giriş Yap</button>
     </section>
 
-    <!-- Projeler -->
     <section id="projectsView" class="hidden">
       <div class="panel">
         <div class="row" style="justify-content:space-between;">
@@ -207,7 +208,6 @@
       <div id="projectsList" class="grid-2"></div>
     </section>
 
-    <!-- Proje Detay -->
     <section id="detailView" class="hidden">
       <div class="panel">
         <div class="row" style="justify-content:space-between;">
@@ -216,12 +216,14 @@
             <h2 id="detailTitle" style="margin:0;color:var(--navy-950);"></h2>
           </div>
           <div class="row">
+            <button class="btn-outline" onclick="openTeamModal()">Ekip Yönet</button>
             <button class="btn-outline" onclick="openEditProjectModal()">Düzenle</button>
             <button class="btn-teal" onclick="openPoleModal()">Direk Ekle</button>
             <button class="btn-navy" onclick="goToProjectMaps()">Konuma Git</button>
             <button class="btn-amber" onclick="exportPdf()">PDF Aktar (A3 Tek Pafta)</button>
           </div>
         </div>
+        <div class="team-box" id="detailTeamBar"></div>
       </div>
 
       <div class="tabs">
@@ -262,7 +264,7 @@
 
           <div class="sheet-footer">
             <span id="pdfOwner"></span>
-            <span>Pafta: A3 Yatay (Tek Sayfa Tam Kroki)</span>
+            <span id="pdfSyncMeta">Pafta: A3 Yatay (Tek Sayfa Tam Kroki)</span>
           </div>
         </div>
       </div>
@@ -270,7 +272,6 @@
       <div id="gpsTab" class="panel hidden"><div id="gpsRows"></div></div>
     </section>
 
-    <!-- Yönetici Paneli -->
     <section id="adminView" class="hidden">
       <div class="panel">
         <div class="row" style="justify-content:space-between;">
@@ -304,6 +305,10 @@
   <div class="toast hidden" id="toast"></div>
 
   <script>
+    // Cihazlar arası gerçek zamanlı Firestore senkronu için doldurun:
+    // const FIREBASE_CONFIG = { apiKey: "...", authDomain: "...", projectId: "...", appId: "..." };
+    const FIREBASE_CONFIG = null;
+
     const APP_CONFIG = { trashRetentionMs: 24 * 60 * 60 * 1000 };
     const POLE_TYPES = [
       "G-10I (207 kg)", "G-12I (258 kg)", "G-K1 (326 kg)", "G-K2 (504 kg)",
@@ -327,7 +332,12 @@
       "3*70"
     ];
     const WATT_OPTIONS = ["70W", "100W", "150W", "250W", "400W"];
-    const STORAGE_KEY = "akd_pro_v6";
+    const STORAGE_KEY = "akd_pro_v8";
+    const CHANNEL_NAME = "akd_team_sync_v8";
+    const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(CHANNEL_NAME) : null;
+
+    let db = null;
+    let isRemoteSyncing = false;
 
     function asciiSafe(str) {
       return String(str ?? "")
@@ -352,7 +362,9 @@
         session: null,
         users: [{ username: "admin", pass: "1234", role: "admin", active: true, approvedDevice: dev }],
         projects: [{
-          id: "PRJ-1", code: "KD-0001", name: "Van Merkez Çatal Hat", ownerUid: "admin",
+          id: "PRJ-1", code: "KD-0001", name: "Van Merkez Çatal Hat",
+          ownerUid: "admin", teamMembers: ["admin"],
+          rev: 1, updatedAt: Date.now(), updatedBy: "admin",
           lat: 38.4891, lng: 43.3832, deletedAt: null, deletedBy: null,
           poles: [
             { id: "p1", no: 1, parentNo: null, tag: "767585", poleType: POLE_TYPES[2], consoleType: CONSOLE_TYPES[0], consoleCount: 2, armature: "Var", watt: "70W", meterCount: 1, meterMt: 15, meterPhase: "Monofaz", subCount: 2, subMt: 20, subPhase: "Trifaz", conductor: "2 X 16 + 25 mm²" },
@@ -363,14 +375,117 @@
       };
     }
 
-    let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || defaultState();
+    function normalizeState(raw) {
+      const base = defaultState();
+      const s = Object.assign(base, raw || {});
+      s.users = (s.users || []).map(u => ({ ...u, active: u.active !== false }));
+      s.projects = (s.projects || []).map(p => ({
+        ...p,
+        teamMembers: Array.from(new Set([p.ownerUid, ...(p.teamMembers || [])].filter(Boolean))),
+        rev: p.rev || 1,
+        updatedAt: p.updatedAt || Date.now(),
+        updatedBy: p.updatedBy || p.ownerUid || "admin"
+      }));
+      return s;
+    }
+
+    let state = normalizeState(JSON.parse(localStorage.getItem(STORAGE_KEY) || "null"));
     let activeProjectId = null;
 
     function purgeExpiredTrash() {
       const now = Date.now();
       state.projects = state.projects.filter(p => !p.deletedAt || (now - p.deletedAt) < APP_CONFIG.trashRetentionMs);
     }
-    function saveState() { purgeExpiredTrash(); localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+
+    function pushRemoteProject(project) {
+      if (!db || isRemoteSyncing) return;
+      db.collection("ukufa_projects").doc(project.id).set(project, { merge: true }).catch(() => {});
+    }
+
+    function saveState(changedProject = null, broadcast = true) {
+      purgeExpiredTrash();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      if (changedProject) pushRemoteProject(changedProject);
+      if (broadcast && channel) {
+        channel.postMessage({ type: "STATE_SYNC", sourceDevice: getDeviceId(), projects: state.projects, users: state.users });
+      }
+    }
+
+    function refreshActiveViews(notice = null) {
+      const visibleIds = ["projectsView", "detailView", "adminView"];
+      const active = visibleIds.find(id => !document.getElementById(id).classList.contains("hidden"));
+      if (active === "projectsView") renderProjects();
+      if (active === "detailView") {
+        const p = currentProject();
+        if (!p || !canAccessProject(p)) {
+          showDenied("Bu projenin ekip yetkisi kaldırıldı veya proje silindi.");
+          return;
+        }
+        renderDetail();
+      }
+      if (active === "adminView") renderAdmin();
+      if (notice) showToast(notice);
+    }
+
+    function mergeProjectsFromPeer(incomingProjects, notice = null) {
+      if (!Array.isArray(incomingProjects)) return;
+      const map = new Map(state.projects.map(p => [p.id, p]));
+      let updated = false;
+      for (const inc of incomingProjects) {
+        const cur = map.get(inc.id);
+        if (!cur || (inc.rev || 0) > (cur.rev || 0) || (inc.updatedAt || 0) > (cur.updatedAt || 0)) {
+          map.set(inc.id, {
+            ...inc,
+            teamMembers: Array.from(new Set([inc.ownerUid, ...(inc.teamMembers || [])].filter(Boolean)))
+          });
+          updated = true;
+        }
+      }
+      if (updated) {
+        state.projects = Array.from(map.values());
+        purgeExpiredTrash();
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        refreshActiveViews(notice);
+      }
+    }
+
+    if (channel) {
+      channel.onmessage = (ev) => {
+        if (ev.data?.type === "STATE_SYNC" && ev.data.sourceDevice !== getDeviceId()) {
+          if (Array.isArray(ev.data.users)) state.users = ev.data.users;
+          mergeProjectsFromPeer(ev.data.projects, "Ekip dosyası eş zamanlı güncellendi.");
+        }
+      };
+    }
+
+    window.addEventListener("storage", (ev) => {
+      if (ev.key === STORAGE_KEY && ev.newValue) {
+        const next = normalizeState(JSON.parse(ev.newValue));
+        state.users = next.users;
+        mergeProjectsFromPeer(next.projects, "Ekip dosyası eş zamanlı güncellendi.");
+      }
+    });
+
+    function initFirebaseSync() {
+      if (!FIREBASE_CONFIG || typeof firebase === "undefined") {
+        document.getElementById("modePill").textContent = "Ekip Senkron (Yerel)";
+        return;
+      }
+      try {
+        if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+        db = firebase.firestore();
+        document.getElementById("modePill").textContent = "Ekip Senkron (Canlı)";
+        db.collection("ukufa_projects").onSnapshot((snap) => {
+          isRemoteSyncing = true;
+          const remoteList = snap.docs.map(d => d.data());
+          mergeProjectsFromPeer(remoteList, "Bulut ekip dosyası senkronize edildi.");
+          isRemoteSyncing = false;
+        });
+      } catch (e) {
+        document.getElementById("modePill").textContent = "Ekip Senkron (Yerel)";
+      }
+    }
+
     function showToast(msg) {
       const t = document.getElementById("toast"); t.textContent = msg; t.classList.remove("hidden");
       clearTimeout(window._tt); window._tt = setTimeout(() => t.classList.add("hidden"), 2800);
@@ -380,9 +495,16 @@
     document.getElementById("deviceCodeText").textContent = devId;
     document.getElementById("deniedDeviceCode").textContent = devId;
 
+    function canAccessProject(p) {
+      if (!state.session || !p || p.deletedAt) return false;
+      if (state.session.role === "admin") return true;
+      const u = state.session.username;
+      return p.ownerUid === u || (Array.isArray(p.teamMembers) && p.teamMembers.includes(u));
+    }
+
     function showDenied(reason) {
       state.session = null;
-      saveState();
+      saveState(null, false);
       renderSession();
       document.getElementById("deniedReason").textContent = reason;
       showView("deniedView");
@@ -393,25 +515,17 @@
       const p = document.getElementById("loginPass").value;
       const dev = getDeviceId();
       const user = state.users.find(x => x.username === u && x.pass === p);
-      if (!user) {
-        return showDenied("Kullanıcı adı veya şifre geçersiz. Sistem yalnızca tanımlı hesaplara açıktır.");
-      }
-      if (user.active === false) {
-        return showDenied("Hesabınız yönetici tarafından pasifleştirilmiş (aktif değil).");
-      }
+      if (!user) return showDenied("Kullanıcı adı veya şifre geçersiz. Sistem yalnızca tanımlı hesaplara açıktır.");
+      if (user.active === false) return showDenied("Hesabınız yönetici tarafından pasifleştirilmiş (aktif değil).");
       if (user.role !== "admin") {
-        if (!user.approvedDevice) {
-          return showDenied("Bu kullanıcı için onaylı cihaz kodu tanımlanmamış.");
-        }
-        if (user.approvedDevice !== dev) {
-          return showDenied(`Bu cihaz yetkili değil. Beklenen cihaz: ${user.approvedDevice}`);
-        }
+        if (!user.approvedDevice) return showDenied("Bu kullanıcı için onaylı cihaz kodu tanımlanmamış.");
+        if (user.approvedDevice !== dev) return showDenied(`Bu cihaz yetkili değil. Beklenen cihaz: ${user.approvedDevice}`);
       }
       state.session = { username: user.username, role: user.role };
-      saveState(); renderSession(); showView("projectsView");
+      saveState(null, false); renderSession(); showView("projectsView");
     }
 
-    function logout() { state.session = null; saveState(); renderSession(); showView("loginView"); }
+    function logout() { state.session = null; saveState(null, false); renderSession(); showView("loginView"); }
 
     function renderSession() {
       const bar = document.getElementById("sessionBar");
@@ -424,12 +538,8 @@
 
     function showView(id) {
       const isAuthView = id === "loginView" || id === "deniedView";
-      if (!isAuthView && !state.session) {
-        return showDenied("Oturum bulunamadı. Lütfen yetkili hesabınızla giriş yapın.");
-      }
-      if (id === "adminView" && state.session?.role !== "admin") {
-        return showDenied("Yönetici paneline yalnızca admin yetkisiyle erişilebilir.");
-      }
+      if (!isAuthView && !state.session) return showDenied("Oturum bulunamadı. Lütfen yetkili hesabınızla giriş yapın.");
+      if (id === "adminView" && state.session?.role !== "admin") return showDenied("Yönetici paneline yalnızca admin yetkisiyle erişilebilir.");
       ["deniedView", "loginView", "projectsView", "detailView", "adminView"].forEach(v => {
         document.getElementById(v).classList.toggle("hidden", v !== id);
       });
@@ -440,39 +550,52 @@
 
     function visibleProjects() {
       purgeExpiredTrash();
-      const active = state.projects.filter(p => !p.deletedAt);
       if (!state.session) return [];
-      return state.session.role === "admin" ? active : active.filter(p => p.ownerUid === state.session.username);
+      return state.projects.filter(p => !p.deletedAt && canAccessProject(p));
     }
 
     function renderProjects() {
       const q = (document.getElementById("projectSearch").value || "").toLowerCase();
       const isAdmin = state.session?.role === "admin";
-      document.getElementById("scopeNote").textContent = isAdmin ? "Yönetici Görünümü: Tüm projeler" : "Kullanıcı Görünümü: Size ait projeler";
-      const list = visibleProjects().filter(p => (p.name + p.code).toLowerCase().includes(q));
+      document.getElementById("scopeNote").textContent = isAdmin
+        ? "Yönetici Görünümü: Tüm projeler ve ekip dosyaları"
+        : "Ekip Görünümü: Sahibi olduğunuz veya ekip üyesi olduğunuz dosyalar";
+      const list = visibleProjects().filter(p => (p.name + p.code + (p.teamMembers || []).join(" ")).toLowerCase().includes(q));
       document.getElementById("projectsList").innerHTML = list.map(p => `
         <div class="panel">
           <div class="row" style="justify-content:space-between;">
             <strong>${p.code} — ${p.name}</strong>
-            <span class="pill" style="color:var(--navy-900);background:#e2e8f0;">${p.ownerUid}</span>
+            <span class="pill" style="color:var(--navy-900);background:#e2e8f0;">Sahip: ${p.ownerUid}</span>
           </div>
-          <p style="color:var(--slate-500);font-size:.84rem;">Direk: ${p.poles.length} | GPS: ${p.lat ?? "-"}, ${p.lng ?? "-"}</p>
+          <p style="color:var(--slate-500);font-size:.84rem;">
+            Direk: ${p.poles.length} | Ekip: ${(p.teamMembers || []).join(", ") || p.ownerUid} | v${p.rev || 1}
+          </p>
           <div class="row">
             <button class="btn-navy" onclick="openProject('${p.id}')">Projeyi Aç →</button>
+            <button class="btn-outline" onclick="openTeamModal('${p.id}')">Ekip</button>
             <button class="btn-danger" onclick="deleteProject('${p.id}')">Sil (24s İptal)</button>
           </div>
-        </div>`).join("") || "<p>Kayıtlı proje yok.</p>";
+        </div>`).join("") || "<p>Erişilebilir proje yok.</p>";
     }
 
     function openNewProjectModal() {
       const num = String(state.projects.length + 1).padStart(4, "0");
+      const userOpts = state.users.filter(u => u.username !== state.session.username).map(u =>
+        `<label style="display:flex;align-items:center;gap:6px;text-transform:none;font-size:.85rem;">
+          <input type="checkbox" class="npTeamChk" value="${u.username}" style="width:auto;" /> ${u.username}
+        </label>`
+      ).join("");
       document.getElementById("modalContent").innerHTML = `
-        <h3 style="margin-top:0;color:var(--navy-950);">Yeni Proje</h3>
+        <h3 style="margin-top:0;color:var(--navy-950);">Yeni Ekip Projesi</h3>
         <div class="grid-2">
           <div><label>Proje Kodu</label><input id="npCode" value="KD-${num}" /></div>
           <div><label>Proje Adı</label><input id="npName" /></div>
           <div><label>Enlem</label><input id="npLat" value="38.4891" /></div>
           <div><label>Boylam</label><input id="npLng" value="43.3832" /></div>
+        </div>
+        <div style="margin-top:12px;">
+          <label>Dosyayı Görecek / Eşleyecek Ekip Üyeleri</label>
+          <div class="row">${userOpts || "<small style='color:var(--slate-500);'>Başka kullanıcı yok.</small>"}</div>
         </div>
         <div class="row" style="margin-top:14px;justify-content:flex-end;">
           <button class="btn-outline" onclick="closeModal()">İptal</button>
@@ -482,22 +605,70 @@
     }
 
     function createProject() {
-      state.projects.push({
-        id: "PRJ-" + Date.now(), code: document.getElementById("npCode").value.trim(),
-        name: document.getElementById("npName").value.trim() || "İsimsiz Proje", ownerUid: state.session.username,
-        lat: parseFloat(document.getElementById("npLat").value) || null, lng: parseFloat(document.getElementById("npLng").value) || null,
+      const selected = Array.from(document.querySelectorAll(".npTeamChk:checked")).map(el => el.value);
+      const proj = {
+        id: "PRJ-" + Date.now(),
+        code: document.getElementById("npCode").value.trim(),
+        name: document.getElementById("npName").value.trim() || "İsimsiz Proje",
+        ownerUid: state.session.username,
+        teamMembers: Array.from(new Set([state.session.username, ...selected])),
+        rev: 1, updatedAt: Date.now(), updatedBy: state.session.username,
+        lat: parseFloat(document.getElementById("npLat").value) || null,
+        lng: parseFloat(document.getElementById("npLng").value) || null,
         deletedAt: null, deletedBy: null, poles: []
-      });
-      saveState(); closeModal(); renderProjects(); showToast("Proje oluşturuldu.");
+      };
+      state.projects.push(proj);
+      saveState(proj, true); closeModal(); renderProjects(); showToast("Ekip projesi oluşturuldu ve eşlendi.");
+    }
+
+    function openTeamModal(projectId = null) {
+      const p = projectId ? state.projects.find(x => x.id === projectId) : currentProject();
+      if (!p || !canAccessProject(p)) return showDenied("Ekip ayarı yetkiniz yok.");
+      const members = new Set([p.ownerUid, ...(p.teamMembers || [])]);
+      const rows = state.users.map(u => {
+        const isOwner = u.username === p.ownerUid;
+        const checked = members.has(u.username) ? "checked" : "";
+        return `<label style="display:flex;align-items:center;gap:8px;text-transform:none;padding:6px 0;border-bottom:1px solid var(--slate-200);">
+          <input type="checkbox" class="tmChk" value="${u.username}" ${checked} ${isOwner ? "disabled" : ""} style="width:auto;" />
+          <span><strong>${u.username}</strong> ${isOwner ? "(Sahip)" : `(${u.active === false ? "Pasif" : "Aktif"})`}</span>
+        </label>`;
+      }).join("");
+      document.getElementById("modalContent").innerHTML = `
+        <h3 style="margin-top:0;color:var(--navy-950);">Ekip Üyeleri — ${p.code}</h3>
+        <p style="font-size:.84rem;color:var(--slate-500);">Seçili kullanıcılar bu dosyayı aynı anda görür ve değişiklikler eş zamanlı eşleşir.</p>
+        <div>${rows}</div>
+        <div class="row" style="margin-top:14px;justify-content:flex-end;">
+          <button class="btn-outline" onclick="closeModal()">İptal</button>
+          <button class="btn-teal" onclick="saveTeam('${p.id}')">Ekibi Kaydet ve Eşle</button>
+        </div>`;
+      document.getElementById("modalBackdrop").classList.remove("hidden");
+    }
+
+    function saveTeam(projectId) {
+      const p = state.projects.find(x => x.id === projectId);
+      if (!p) return;
+      const checked = Array.from(document.querySelectorAll(".tmChk:checked")).map(el => el.value);
+      p.teamMembers = Array.from(new Set([p.ownerUid, ...checked]));
+      p.rev = (p.rev || 1) + 1;
+      p.updatedAt = Date.now();
+      p.updatedBy = state.session.username;
+      saveState(p, true); closeModal(); refreshActiveViews("Ekip listesi eş zamanlı güncellendi.");
     }
 
     function deleteProject(id) {
       const p = state.projects.find(x => x.id === id);
-      if (!p) return; p.deletedAt = Date.now(); p.deletedBy = state.session.username;
-      saveState(); renderProjects(); showToast("24 saat içinde geri alınabilir şekilde silindi.");
+      if (!p || !canAccessProject(p)) return showDenied("Silme yetkiniz yok.");
+      p.deletedAt = Date.now(); p.deletedBy = state.session.username;
+      p.rev = (p.rev || 1) + 1; p.updatedAt = Date.now();
+      saveState(p, true); renderProjects(); showToast("24 saat içinde geri alınabilir şekilde silindi.");
     }
 
-    function openProject(id) { activeProjectId = id; showView("detailView"); }
+    function openProject(id) {
+      const p = state.projects.find(x => x.id === id);
+      if (!canAccessProject(p)) return showDenied("Bu ekip dosyasına erişim yetkiniz yok.");
+      activeProjectId = id; showView("detailView");
+    }
+
     const currentProject = () => state.projects.find(p => p.id === activeProjectId);
 
     function computeLayout(poles) {
@@ -529,13 +700,15 @@
 
     function renderDetail() {
       const p = currentProject(); if (!p) return showView("projectsView");
-      if (state.session.role !== "admin" && p.ownerUid !== state.session.username) {
-        return showDenied("Bu projeyi görüntüleme yetkiniz yok.");
-      }
+      if (!canAccessProject(p)) return showDenied("Bu projeyi görüntüleme yetkiniz yok.");
       document.getElementById("detailTitle").textContent = `${p.code} — ${p.name}`;
+      document.getElementById("detailTeamBar").innerHTML =
+        `<span class="pill" style="color:var(--navy-900);background:#e2e8f0;">Ekip: ${(p.teamMembers || [p.ownerUid]).join(", ")}</span>` +
+        `<span class="pill" style="color:var(--teal);background:#ccfbf1;">Revizyon v${p.rev || 1} (${p.updatedBy || p.ownerUid})</span>`;
       document.getElementById("pdfMeta").textContent = `Proje: ${p.code} ${p.name} | Direk Adedi: ${p.poles.length}`;
       document.getElementById("pdfCoords").textContent = `GPS: ${p.lat ?? "-"}, ${p.lng ?? "-"}`;
-      document.getElementById("pdfOwner").textContent = `Sorumlu / Sahibi: ${p.ownerUid}`;
+      document.getElementById("pdfOwner").textContent = `Sahip: ${p.ownerUid} | Ekip: ${(p.teamMembers || []).join(", ")}`;
+      document.getElementById("pdfSyncMeta").textContent = `Pafta: A3 Yatay (v${p.rev || 1})`;
       renderSketch(p); renderGpsTab(p);
     }
 
@@ -573,7 +746,8 @@
       p.name = document.getElementById("epName").value.trim() || p.name;
       p.lat = parseFloat(document.getElementById("epLat").value) || null;
       p.lng = parseFloat(document.getElementById("epLng").value) || null;
-      saveState(); closeModal(); renderDetail(); showToast("Güncellendi.");
+      p.rev = (p.rev || 1) + 1; p.updatedAt = Date.now(); p.updatedBy = state.session.username;
+      saveState(p, true); closeModal(); renderDetail(); showToast("Güncellendi ve ekiple eşlendi.");
     }
 
     function openPoleModal(poleId = null) {
@@ -620,9 +794,16 @@
         subCount: parseInt(document.getElementById("fSubCnt").value, 10), subMt: parseInt(document.getElementById("fSubMt").value, 10), subPhase: document.getElementById("fSubPh").value
       };
       p.poles = id ? p.poles.map(x => x.id === id ? data : x) : [...p.poles, data];
-      saveState(); closeModal(); renderDetail(); showToast("Kaydedildi.");
+      p.rev = (p.rev || 1) + 1; p.updatedAt = Date.now(); p.updatedBy = state.session.username;
+      saveState(p, true); closeModal(); renderDetail(); showToast("Kaydedildi ve ekiple eşlendi.");
     }
-    function removePole(id) { const p = currentProject(); p.poles = p.poles.filter(x => x.id !== id); saveState(); closeModal(); renderDetail(); }
+
+    function removePole(id) {
+      const p = currentProject();
+      p.poles = p.poles.filter(x => x.id !== id);
+      p.rev = (p.rev || 1) + 1; p.updatedAt = Date.now(); p.updatedBy = state.session.username;
+      saveState(p, true); closeModal(); renderDetail(); showToast("Direk silindi ve eşlendi.");
+    }
 
     function renderSketch(p) {
       const svg = document.getElementById("krokiSvg");
@@ -680,7 +861,8 @@
     function captureGps() {
       navigator.geolocation?.getCurrentPosition(pos => {
         const p = currentProject(); p.lat = +pos.coords.latitude.toFixed(6); p.lng = +pos.coords.longitude.toFixed(6);
-        saveState(); renderDetail(); showToast("GPS güncellendi.");
+        p.rev = (p.rev || 1) + 1; p.updatedAt = Date.now(); p.updatedBy = state.session.username;
+        saveState(p, true); renderDetail(); showToast("GPS güncellendi ve eşlendi.");
       }, () => showToast("Konum izni yok."));
     }
 
@@ -703,7 +885,7 @@
       doc.setFontSize(12);
       doc.text(asciiSafe(`A.KADIR DUMAN - SEBEKE DIREK & CATAL KROKISI  |  ${p.code} - ${p.name}`), margin + 5, margin + 9);
       doc.setFontSize(9);
-      doc.text(asciiSafe(`GPS: ${p.lat ?? "-"}, ${p.lng ?? "-"}  |  Sahibi: ${p.ownerUid}`), pageW - margin - 5, margin + 9, { align: "right" });
+      doc.text(asciiSafe(`GPS: ${p.lat ?? "-"}, ${p.lng ?? "-"}  |  Ekip: ${(p.teamMembers || [p.ownerUid]).join(", ")}`), pageW - margin - 5, margin + 9, { align: "right" });
 
       const poles = p.poles || [];
       const { coords, maxX, maxY } = computeLayout(poles);
@@ -789,7 +971,7 @@
       doc.setTextColor(51, 65, 85);
       doc.setFont("helvetica", "normal");
       doc.setFontSize(8);
-      doc.text(asciiSafe(`Pafta: A3 Yatay (Tek Sayfa)  |  Direk Sayisi: ${poles.length}`), margin + 5, pageH - margin - 3.5);
+      doc.text(asciiSafe(`Pafta: A3 Yatay (v${p.rev || 1})  |  Direk Sayisi: ${poles.length}`), margin + 5, pageH - margin - 3.5);
       doc.text("A.Kadir Duman", pageW - margin - 5, pageH - margin - 3.5, { align: "right" });
 
       doc.save(`${p.code}_A_Kadir_Duman_A3.pdf`);
@@ -808,36 +990,69 @@
       const active = document.getElementById("newUserActive").value === "true";
       if (!username || !pass) return showToast("Kullanıcı adı ve şifre girin.");
       const existing = state.users.find(u => u.username === username);
-      const rec = {
-        username,
-        pass,
-        role: existing?.role === "admin" ? "admin" : "user",
-        active,
-        approvedDevice: dev
-      };
+      const rec = { username, pass, role: existing?.role === "admin" ? "admin" : "user", active, approvedDevice: dev };
       if (existing) Object.assign(existing, rec);
       else state.users.push(rec);
-      saveState(); renderAdmin(); showToast("Kullanıcı kaydedildi.");
+      saveState(null, true); renderAdmin(); showToast("Kullanıcı kaydedildi.");
     }
 
     function toggleUserActive(username) {
       const u = state.users.find(x => x.username === username);
       if (!u || u.role === "admin") return;
       u.active = u.active === false ? true : false;
-      saveState(); renderAdmin(); showToast(`${u.username} ${u.active ? "aktif" : "pasif"} yapıldı.`);
+      saveState(null, true); renderAdmin(); showToast(`${u.username} ${u.active ? "aktif" : "pasif"} yapıldı.`);
+    }
+
+    function deleteUser(username) {
+      if (!username || username === "admin") return showToast("Admin hesabı silinemez.");
+      if (state.session?.role !== "admin") return showDenied("Kullanıcı silme yetkiniz yok.");
+      if (!confirm(`${username} kullanıcısını kalıcı olarak silmek istiyor musunuz?`)) return;
+
+      state.users = state.users.filter(u => u.username !== username);
+      const now = Date.now();
+      const changedProjects = [];
+
+      state.projects.forEach(p => {
+        if (Array.isArray(p.teamMembers) && p.teamMembers.includes(username)) {
+          p.teamMembers = p.teamMembers.filter(m => m !== username);
+          p.rev = (p.rev || 1) + 1;
+          p.updatedAt = now;
+          p.updatedBy = state.session.username;
+          changedProjects.push(p);
+        }
+      });
+
+      const loggedOutSelf = state.session.username === username;
+      if (loggedOutSelf) state.session = null;
+
+      saveState(changedProjects[0] || null, true);
+      changedProjects.slice(1).forEach(p => pushRemoteProject(p));
+
+      if (loggedOutSelf) {
+        showDenied("Hesabınız sistemden silindi.");
+        return;
+      }
+      renderAdmin();
+      showToast(`${username} silindi ve ekip listelerinden çıkarıldı.`);
     }
 
     function renderAdmin() {
       purgeExpiredTrash();
       document.getElementById("usersTable").innerHTML = state.users.map(u => {
         const isActive = u.active !== false;
+        const actions = u.role !== "admin"
+          ? `<div class="row">
+               <button class="btn-outline" onclick="toggleUserActive('${u.username}')">${isActive ? "Pasifleştir" : "Aktifleştir"}</button>
+               <button class="btn-danger" onclick="deleteUser('${u.username}')">Sil</button>
+             </div>`
+          : "";
         return `<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--slate-200);padding:8px 0;">
           <span>
             <strong>${u.username}</strong> (${u.role}) —
             <strong style="color:${isActive ? "var(--teal)" : "var(--danger)"};">${isActive ? "AKTİF" : "PASİF"}</strong> —
             Cihaz: <code>${u.approvedDevice || "Yok"}</code>
           </span>
-          ${u.role !== "admin" ? `<button class="btn-outline" onclick="toggleUserActive('${u.username}')">${isActive ? "Pasifleştir" : "Aktifleştir"}</button>` : ""}
+          ${actions}
         </div>`;
       }).join("");
       const now = Date.now(), trashed = state.projects.filter(p => p.deletedAt);
@@ -850,10 +1065,20 @@
       }).join("") || "<p style='color:var(--slate-500);'>Silinmiş proje yok.</p>";
     }
 
-    function restoreProject(id) { const p = state.projects.find(x => x.id === id); if (!p) return; p.deletedAt = null; p.deletedBy = null; saveState(); renderAdmin(); showToast("Geri yüklendi."); }
-    function purgeProject(id) { state.projects = state.projects.filter(x => x.id !== id); saveState(); renderAdmin(); showToast("Kalıcı silindi."); }
+    function restoreProject(id) {
+      const p = state.projects.find(x => x.id === id);
+      if (!p) return; p.deletedAt = null; p.deletedBy = null; p.rev = (p.rev || 1) + 1; p.updatedAt = Date.now();
+      saveState(p, true); renderAdmin(); showToast("Geri yüklendi ve eşlendi.");
+    }
+
+    function purgeProject(id) {
+      state.projects = state.projects.filter(x => x.id !== id);
+      saveState(null, true); renderAdmin(); showToast("Kalıcı silindi.");
+    }
+
     function closeModal() { document.getElementById("modalBackdrop").classList.add("hidden"); }
 
+    initFirebaseSync();
     renderSession();
     if (state.session) {
       const u = state.users.find(x => x.username === state.session.username);

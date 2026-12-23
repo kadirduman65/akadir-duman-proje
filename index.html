@@ -64,9 +64,28 @@
       padding: 18px;
       margin-bottom: 16px;
     }
+    .error-panel {
+      max-width: 520px;
+      margin: 56px auto;
+      background: #fff;
+      border: 2px solid var(--danger);
+      border-left: 8px solid var(--danger);
+      border-radius: 6px;
+      padding: 24px;
+    }
+    .error-code {
+      display: inline-block;
+      background: #fee2e2;
+      color: var(--danger);
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 4px;
+      font-size: .82rem;
+      margin-bottom: 10px;
+    }
     .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
     label {
       display: block; font-size: .78rem; font-weight: 700;
       color: var(--slate-700); margin-bottom: 4px; text-transform: uppercase;
@@ -145,20 +164,33 @@
     <div class="brand">
       <span class="brand-mark">UKUFA</span>
       <span>A.Kadir Duman — Dağıtım Proje Sistemi</span>
-      <span class="pill" id="modePill">Yerel Mod</span>
+      <span class="pill" id="modePill">Yetki Kontrollü</span>
     </div>
     <div class="row" id="sessionBar"></div>
   </header>
 
   <main class="container">
+    <!-- Yetkisiz Erişim / Hata Ekranı -->
+    <section class="error-panel hidden" id="deniedView">
+      <div class="error-code">HATA 403 — YETKİSİZ ERİŞİM</div>
+      <h2 style="margin:0 0 8px;color:var(--danger);">Bu Sisteme Giriş Yetkiniz Yok</h2>
+      <p id="deniedReason" style="margin:0 0 12px;color:var(--slate-700);font-size:.92rem;"></p>
+      <p style="margin:0 0 16px;font-size:.85rem;color:var(--slate-500);">
+        Cihaz Kimliğiniz: <code id="deniedDeviceCode"></code>
+      </p>
+      <button class="btn-navy" onclick="showView('loginView')">Giriş Ekranına Dön</button>
+    </section>
+
+    <!-- Giriş -->
     <section class="panel" id="loginView" style="max-width:440px;margin:48px auto;">
       <h2 style="margin-top:0;color:var(--navy-950);">Saha / Mühendislik Girişi</h2>
       <p style="font-size:.86rem;color:var(--slate-700);">Cihaz Kimliği: <strong id="deviceCodeText"></strong></p>
-      <div style="margin-bottom:10px;"><label>Kullanıcı Adı</label><input id="loginUser" value="admin" /></div>
-      <div style="margin-bottom:14px;"><label>Şifre</label><input id="loginPass" type="password" value="1234" /></div>
+      <div style="margin-bottom:10px;"><label>Kullanıcı Adı</label><input id="loginUser" placeholder="Kullanıcı adı" /></div>
+      <div style="margin-bottom:14px;"><label>Şifre</label><input id="loginPass" type="password" placeholder="Şifre" /></div>
       <button class="btn-navy" style="width:100%;" onclick="handleLogin()">Giriş Yap</button>
     </section>
 
+    <!-- Projeler -->
     <section id="projectsView" class="hidden">
       <div class="panel">
         <div class="row" style="justify-content:space-between;">
@@ -175,6 +207,7 @@
       <div id="projectsList" class="grid-2"></div>
     </section>
 
+    <!-- Proje Detay -->
     <section id="detailView" class="hidden">
       <div class="panel">
         <div class="row" style="justify-content:space-between;">
@@ -237,18 +270,26 @@
       <div id="gpsTab" class="panel hidden"><div id="gpsRows"></div></div>
     </section>
 
+    <!-- Yönetici Paneli -->
     <section id="adminView" class="hidden">
       <div class="panel">
         <div class="row" style="justify-content:space-between;">
-          <h2 style="margin:0;color:var(--navy-950);">Yönetici Paneli</h2>
+          <h2 style="margin:0;color:var(--navy-950);">Yönetici Paneli — Kullanıcı Aktivasyonu</h2>
           <button class="btn-outline" onclick="showView('projectsView')">Projelerime Dön</button>
         </div>
         <div class="grid-3" style="margin:14px 0;">
           <div><label>Kullanıcı Adı</label><input id="newUserName" placeholder="ekip1" /></div>
-          <div><label>Şifre</label><input id="newUserPass" placeholder="1234" /></div>
+          <div><label>Şifre</label><input id="newUserPass" placeholder="Güçlü şifre" /></div>
           <div><label>Onaylı Cihaz Kodu</label><input id="newUserDevice" placeholder="AKD-DEV-..." /></div>
+          <div>
+            <label>Aktivasyon</label>
+            <select id="newUserActive">
+              <option value="true">Aktif (Girebilir)</option>
+              <option value="false">Pasif (Engelli)</option>
+            </select>
+          </div>
         </div>
-        <button class="btn-teal" onclick="addUser()">Kullanıcı Ekle / Onayla</button>
+        <button class="btn-teal" onclick="addUser()">Kullanıcı Ekle / Güncelle</button>
         <div id="usersTable" style="margin-top:14px;"></div>
       </div>
 
@@ -286,7 +327,7 @@
       "3*70"
     ];
     const WATT_OPTIONS = ["70W", "100W", "150W", "250W", "400W"];
-    const STORAGE_KEY = "akd_pro_v5";
+    const STORAGE_KEY = "akd_pro_v6";
 
     function asciiSafe(str) {
       return String(str ?? "")
@@ -309,7 +350,7 @@
       const dev = getDeviceId();
       return {
         session: null,
-        users: [{ username: "admin", pass: "1234", role: "admin", approvedDevice: dev }],
+        users: [{ username: "admin", pass: "1234", role: "admin", active: true, approvedDevice: dev }],
         projects: [{
           id: "PRJ-1", code: "KD-0001", name: "Van Merkez Çatal Hat", ownerUid: "admin",
           lat: 38.4891, lng: 43.3832, deletedAt: null, deletedBy: null,
@@ -335,19 +376,43 @@
       clearTimeout(window._tt); window._tt = setTimeout(() => t.classList.add("hidden"), 2800);
     }
 
-    document.getElementById("deviceCodeText").textContent = getDeviceId();
+    const devId = getDeviceId();
+    document.getElementById("deviceCodeText").textContent = devId;
+    document.getElementById("deniedDeviceCode").textContent = devId;
+
+    function showDenied(reason) {
+      state.session = null;
+      saveState();
+      renderSession();
+      document.getElementById("deniedReason").textContent = reason;
+      showView("deniedView");
+    }
 
     function handleLogin() {
       const u = document.getElementById("loginUser").value.trim();
       const p = document.getElementById("loginPass").value;
       const dev = getDeviceId();
       const user = state.users.find(x => x.username === u && x.pass === p);
-      if (!user) return showToast("Kullanıcı adı veya şifre hatalı.");
-      if (user.approvedDevice && user.approvedDevice !== dev && user.role !== "admin") return showToast("Cihaz onaylı değil: " + dev);
+      if (!user) {
+        return showDenied("Kullanıcı adı veya şifre geçersiz. Sistem yalnızca tanımlı hesaplara açıktır.");
+      }
+      if (user.active === false) {
+        return showDenied("Hesabınız yönetici tarafından pasifleştirilmiş (aktif değil).");
+      }
+      if (user.role !== "admin") {
+        if (!user.approvedDevice) {
+          return showDenied("Bu kullanıcı için onaylı cihaz kodu tanımlanmamış.");
+        }
+        if (user.approvedDevice !== dev) {
+          return showDenied(`Bu cihaz yetkili değil. Beklenen cihaz: ${user.approvedDevice}`);
+        }
+      }
       state.session = { username: user.username, role: user.role };
       saveState(); renderSession(); showView("projectsView");
     }
+
     function logout() { state.session = null; saveState(); renderSession(); showView("loginView"); }
+
     function renderSession() {
       const bar = document.getElementById("sessionBar");
       if (!state.session) { bar.innerHTML = ""; return; }
@@ -356,18 +421,30 @@
         ${isAdmin ? '<button class="btn-outline" onclick="openAdmin()">Yönetici Paneli</button>' : ""}
         <button class="btn-danger" onclick="logout()">Çıkış</button>`;
     }
+
     function showView(id) {
-      ["loginView", "projectsView", "detailView", "adminView"].forEach(v => document.getElementById(v).classList.toggle("hidden", v !== id));
+      const isAuthView = id === "loginView" || id === "deniedView";
+      if (!isAuthView && !state.session) {
+        return showDenied("Oturum bulunamadı. Lütfen yetkili hesabınızla giriş yapın.");
+      }
+      if (id === "adminView" && state.session?.role !== "admin") {
+        return showDenied("Yönetici paneline yalnızca admin yetkisiyle erişilebilir.");
+      }
+      ["deniedView", "loginView", "projectsView", "detailView", "adminView"].forEach(v => {
+        document.getElementById(v).classList.toggle("hidden", v !== id);
+      });
       if (id === "projectsView") renderProjects();
       if (id === "detailView") renderDetail();
       if (id === "adminView") renderAdmin();
     }
+
     function visibleProjects() {
       purgeExpiredTrash();
       const active = state.projects.filter(p => !p.deletedAt);
       if (!state.session) return [];
       return state.session.role === "admin" ? active : active.filter(p => p.ownerUid === state.session.username);
     }
+
     function renderProjects() {
       const q = (document.getElementById("projectSearch").value || "").toLowerCase();
       const isAdmin = state.session?.role === "admin";
@@ -386,6 +463,7 @@
           </div>
         </div>`).join("") || "<p>Kayıtlı proje yok.</p>";
     }
+
     function openNewProjectModal() {
       const num = String(state.projects.length + 1).padStart(4, "0");
       document.getElementById("modalContent").innerHTML = `
@@ -402,6 +480,7 @@
         </div>`;
       document.getElementById("modalBackdrop").classList.remove("hidden");
     }
+
     function createProject() {
       state.projects.push({
         id: "PRJ-" + Date.now(), code: document.getElementById("npCode").value.trim(),
@@ -411,11 +490,13 @@
       });
       saveState(); closeModal(); renderProjects(); showToast("Proje oluşturuldu.");
     }
+
     function deleteProject(id) {
       const p = state.projects.find(x => x.id === id);
       if (!p) return; p.deletedAt = Date.now(); p.deletedBy = state.session.username;
       saveState(); renderProjects(); showToast("24 saat içinde geri alınabilir şekilde silindi.");
     }
+
     function openProject(id) { activeProjectId = id; showView("detailView"); }
     const currentProject = () => state.projects.find(p => p.id === activeProjectId);
 
@@ -448,6 +529,9 @@
 
     function renderDetail() {
       const p = currentProject(); if (!p) return showView("projectsView");
+      if (state.session.role !== "admin" && p.ownerUid !== state.session.username) {
+        return showDenied("Bu projeyi görüntüleme yetkiniz yok.");
+      }
       document.getElementById("detailTitle").textContent = `${p.code} — ${p.name}`;
       document.getElementById("pdfMeta").textContent = `Proje: ${p.code} ${p.name} | Direk Adedi: ${p.poles.length}`;
       document.getElementById("pdfCoords").textContent = `GPS: ${p.lat ?? "-"}, ${p.lng ?? "-"}`;
@@ -712,19 +796,50 @@
       showToast("Tek sayfa A3 PDF indirildi.");
     }
 
-    function openAdmin() { if (state.session?.role === "admin") showView("adminView"); }
-    function addUser() {
-      const username = document.getElementById("newUserName").value.trim(), pass = document.getElementById("newUserPass").value.trim();
-      const dev = document.getElementById("newUserDevice").value.trim() || null;
-      if (!username || !pass) return showToast("Kullanıcı adı ve şifre girin.");
-      const rec = { username, pass, role: "user", approvedDevice: dev };
-      const idx = state.users.findIndex(u => u.username === username);
-      if (idx >= 0) state.users[idx] = rec; else state.users.push(rec);
-      saveState(); renderAdmin(); showToast("Kaydedildi.");
+    function openAdmin() {
+      if (state.session?.role !== "admin") return showDenied("Yönetici yetkisi gerekli.");
+      showView("adminView");
     }
+
+    function addUser() {
+      const username = document.getElementById("newUserName").value.trim();
+      const pass = document.getElementById("newUserPass").value.trim();
+      const dev = document.getElementById("newUserDevice").value.trim() || null;
+      const active = document.getElementById("newUserActive").value === "true";
+      if (!username || !pass) return showToast("Kullanıcı adı ve şifre girin.");
+      const existing = state.users.find(u => u.username === username);
+      const rec = {
+        username,
+        pass,
+        role: existing?.role === "admin" ? "admin" : "user",
+        active,
+        approvedDevice: dev
+      };
+      if (existing) Object.assign(existing, rec);
+      else state.users.push(rec);
+      saveState(); renderAdmin(); showToast("Kullanıcı kaydedildi.");
+    }
+
+    function toggleUserActive(username) {
+      const u = state.users.find(x => x.username === username);
+      if (!u || u.role === "admin") return;
+      u.active = u.active === false ? true : false;
+      saveState(); renderAdmin(); showToast(`${u.username} ${u.active ? "aktif" : "pasif"} yapıldı.`);
+    }
+
     function renderAdmin() {
       purgeExpiredTrash();
-      document.getElementById("usersTable").innerHTML = state.users.map(u => `<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--slate-200);padding:8px 0;"><span><strong>${u.username}</strong> (${u.role}) — Cihaz: <code>${u.approvedDevice || "Serbest"}</code></span></div>`).join("");
+      document.getElementById("usersTable").innerHTML = state.users.map(u => {
+        const isActive = u.active !== false;
+        return `<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--slate-200);padding:8px 0;">
+          <span>
+            <strong>${u.username}</strong> (${u.role}) —
+            <strong style="color:${isActive ? "var(--teal)" : "var(--danger)"};">${isActive ? "AKTİF" : "PASİF"}</strong> —
+            Cihaz: <code>${u.approvedDevice || "Yok"}</code>
+          </span>
+          ${u.role !== "admin" ? `<button class="btn-outline" onclick="toggleUserActive('${u.username}')">${isActive ? "Pasifleştir" : "Aktifleştir"}</button>` : ""}
+        </div>`;
+      }).join("");
       const now = Date.now(), trashed = state.projects.filter(p => p.deletedAt);
       document.getElementById("trashList").innerHTML = trashed.map(p => {
         const rem = Math.max(0, (APP_CONFIG.trashRetentionMs - (now - p.deletedAt)) / 3600000).toFixed(1);
@@ -734,11 +849,22 @@
         </div>`;
       }).join("") || "<p style='color:var(--slate-500);'>Silinmiş proje yok.</p>";
     }
+
     function restoreProject(id) { const p = state.projects.find(x => x.id === id); if (!p) return; p.deletedAt = null; p.deletedBy = null; saveState(); renderAdmin(); showToast("Geri yüklendi."); }
     function purgeProject(id) { state.projects = state.projects.filter(x => x.id !== id); saveState(); renderAdmin(); showToast("Kalıcı silindi."); }
     function closeModal() { document.getElementById("modalBackdrop").classList.add("hidden"); }
 
-    if (state.session) { renderSession(); showView("projectsView"); } else { showView("loginView"); }
+    renderSession();
+    if (state.session) {
+      const u = state.users.find(x => x.username === state.session.username);
+      if (!u || u.active === false || (u.role !== "admin" && u.approvedDevice !== getDeviceId())) {
+        showDenied("Oturum yetkisi doğrulanamadı veya cihaz onaylı değil.");
+      } else {
+        showView("projectsView");
+      }
+    } else {
+      showView("loginView");
+    }
   </script>
 </body>
 </html>

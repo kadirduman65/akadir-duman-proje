@@ -492,33 +492,45 @@
     }
 
     function pushRemoteProject(project) {
-      if (!db || isRemoteSyncing) return;
-      db.collection("ukufa_projects").doc(project.id).set(project, { merge: true }).catch(err => setDiag(err.message));
+      if (!db || isRemoteSyncing) return Promise.resolve();
+      return db.collection("ukufa_projects").doc(project.id).set(project, { merge: true }).catch(err => {
+        showToast("Proje Firestore hatası: " + err.message);
+        setDiag(err.message);
+      });
     }
 
     function deleteRemoteProject(projectId) {
-      if (!db || isRemoteSyncing) return;
-      db.collection("ukufa_projects").doc(projectId).delete().catch(err => setDiag(err.message));
+      if (!db || isRemoteSyncing) return Promise.resolve();
+      return db.collection("ukufa_projects").doc(projectId).delete().catch(err => setDiag(err.message));
     }
 
     function pushRemoteUser(user) {
-      if (!db || isRemoteSyncing) return;
-      db.collection("ukufa_users").doc(user.username).set(user, { merge: true }).catch(err => setDiag(err.message));
+      if (!db || isRemoteSyncing) return Promise.resolve();
+      return db.collection("ukufa_users").doc(user.username).set(user, { merge: true }).catch(err => setDiag(err.message));
     }
 
     function deleteRemoteUser(username) {
-      if (!db || isRemoteSyncing) return;
-      db.collection("ukufa_users").doc(username).delete().catch(err => setDiag(err.message));
+      if (!db || isRemoteSyncing) return Promise.resolve();
+      return db.collection("ukufa_users").doc(username).delete().catch(err => setDiag(err.message));
     }
 
     function pushRemoteTeam(team) {
-      if (!db || isRemoteSyncing) return;
-      db.collection("ukufa_teams").doc(team.id).set(team, { merge: true }).catch(err => setDiag(err.message));
+      if (!db) return Promise.resolve();
+      const cleanTeam = {
+        id: String(team.id),
+        name: String(team.name || "").trim(),
+        members: Array.from(new Set((team.members || []).map(m => String(m).trim()).filter(Boolean))),
+        updatedAt: Date.now()
+      };
+      return db.collection("ukufa_teams").doc(cleanTeam.id).set(cleanTeam, { merge: false }).catch(err => {
+        showToast("Grup Firestore hatası: " + err.message);
+        setDiag("Firestore Grup Hatası: " + err.message);
+      });
     }
 
     function deleteRemoteTeam(teamId) {
-      if (!db || isRemoteSyncing) return;
-      db.collection("ukufa_teams").doc(teamId).delete().catch(err => setDiag(err.message));
+      if (!db) return Promise.resolve();
+      return db.collection("ukufa_teams").doc(teamId).delete().catch(err => setDiag(err.message));
     }
 
     function saveState(changedProject = null, broadcast = true) {
@@ -682,27 +694,36 @@
         }
 
         db.collection("ukufa_teams").onSnapshot((snap) => {
-          isRemoteSyncing = true;
           const isInitial = !teamsSnapshotInitialized;
           teamsSnapshotInitialized = true;
           if (isInitial && snap.empty && state.teams.length > 0) {
             state.teams.forEach(t => pushRemoteTeam(t));
-          } else if (!snap.empty) {
-            state.teams = snap.docs.map(d => {
+            return;
+          }
+          if (!snap.empty) {
+            const remoteTeams = snap.docs.map(d => {
               const data = d.data();
               return {
-                id: data.id || d.id,
+                id: String(data.id || d.id).trim(),
                 name: String(data.name || "İsimsiz Grup").trim(),
                 members: Array.from(new Set((data.members || []).map(m => String(m || "").trim()).filter(Boolean))),
-                updatedAt: data.updatedAt || Date.now()
+                updatedAt: data.updatedAt || 0
               };
             });
+            const map = new Map(remoteTeams.map(t => [t.id, t]));
+            for (const loc of state.teams) {
+              const rem = map.get(loc.id);
+              if (rem && (loc.updatedAt || 0) > (rem.updatedAt || 0) + 2000) {
+                map.set(loc.id, loc);
+              }
+            }
+            state.teams = Array.from(map.values());
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
             refreshActiveViews(!isInitial ? "Ekip grupları güncellendi." : null);
           }
-          isRemoteSyncing = false;
         }, (err) => {
           document.getElementById("modePill").textContent = "Senkron Hata / Yerel";
+          showToast("Grup okuma hatası: " + err.message);
           setDiag("Firestore Grup Hatası: " + err.message);
         });
 
@@ -1287,23 +1308,27 @@
       renderTeamPicker([]);
     }
 
-    function saveTeamGroup() {
+    async function saveTeamGroup() {
       const name = document.getElementById("newTeamName").value.trim();
       const members = Array.from(document.querySelectorAll(".grpMemberChk:checked")).map(el => el.value);
       if (!name) return showToast("Grup adı girin.");
       if (!members.length) return showToast("En az bir üye seçin.");
 
-      const existingId = document.getElementById("editTeamSelect").value;
-      const team = existingId
-        ? { id: existingId, name, members: Array.from(new Set(members)), updatedAt: Date.now() }
-        : { id: "GRP-" + Date.now(), name, members: Array.from(new Set(members)), updatedAt: Date.now() };
+      const existingId = document.getElementById("editTeamSelect").value.trim();
+      const now = Date.now();
+      const team = {
+        id: existingId || ("GRP-" + now),
+        name,
+        members: Array.from(new Set(members)),
+        updatedAt: now
+      };
 
       const idx = state.teams.findIndex(t => t.id === team.id);
       if (idx >= 0) state.teams[idx] = team;
       else state.teams.push(team);
 
       saveState(null, true);
-      pushRemoteTeam(team);
+      await pushRemoteTeam(team);
       renderAdmin();
       document.getElementById("editTeamSelect").value = team.id;
       showToast(`"${team.name}" grubu kaydedildi ve eşlendi.`);

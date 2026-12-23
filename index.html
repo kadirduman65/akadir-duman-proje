@@ -168,7 +168,7 @@
     <div class="brand">
       <span class="brand-mark">UKUFA</span>
       <span>A.Kadir Duman — Dağıtım Proje Sistemi</span>
-      <span class="pill" id="modePill">Canlı Senkron</span>
+      <span class="pill" id="modePill">Bağlanıyor...</span>
     </div>
     <div class="row" id="sessionBar"></div>
   </header>
@@ -305,9 +305,14 @@
   <div class="toast hidden" id="toast"></div>
 
   <script>
-    // Cihazlar arası gerçek zamanlı Firestore senkronu için doldurun:
-    // const FIREBASE_CONFIG = { apiKey: "...", authDomain: "...", projectId: "...", appId: "..." };
-    const FIREBASE_CONFIG = null;
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyAbRv_mHPQQgyUpsBi-7ocXEw8bM_SrEL8",
+      authDomain: "ukufaprojects.firebaseapp.com",
+      projectId: "ukufaprojects",
+      storageBucket: "ukufaprojects.firebasestorage.app",
+      messagingSenderId: "142469010829",
+      appId: "1:142469010829:web:73cd06b72df05ceb5e19c4"
+    };
 
     const APP_CONFIG = { trashRetentionMs: 24 * 60 * 60 * 1000 };
     const POLE_TYPES = [
@@ -332,12 +337,14 @@
       "3*70"
     ];
     const WATT_OPTIONS = ["70W", "100W", "150W", "250W", "400W"];
-    const STORAGE_KEY = "akd_pro_v8";
-    const CHANNEL_NAME = "akd_team_sync_v8";
+    const STORAGE_KEY = "akd_pro_ukufaprojects_v1";
+    const CHANNEL_NAME = "akd_team_sync_ukufaprojects_v1";
     const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(CHANNEL_NAME) : null;
 
     let db = null;
     let isRemoteSyncing = false;
+    let usersSnapshotInitialized = false;
+    let projectsSnapshotInitialized = false;
 
     function asciiSafe(str) {
       return String(str ?? "")
@@ -402,6 +409,21 @@
       db.collection("ukufa_projects").doc(project.id).set(project, { merge: true }).catch(() => {});
     }
 
+    function deleteRemoteProject(projectId) {
+      if (!db || isRemoteSyncing) return;
+      db.collection("ukufa_projects").doc(projectId).delete().catch(() => {});
+    }
+
+    function pushRemoteUser(user) {
+      if (!db || isRemoteSyncing) return;
+      db.collection("ukufa_users").doc(user.username).set(user, { merge: true }).catch(() => {});
+    }
+
+    function deleteRemoteUser(username) {
+      if (!db || isRemoteSyncing) return;
+      db.collection("ukufa_users").doc(username).delete().catch(() => {});
+    }
+
     function saveState(changedProject = null, broadcast = true) {
       purgeExpiredTrash();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -427,25 +449,34 @@
       if (notice) showToast(notice);
     }
 
-    function mergeProjectsFromPeer(incomingProjects, notice = null) {
-      if (!Array.isArray(incomingProjects)) return;
+    function mergeProjectsFromSnapshot(changeDocs, isInitial, notice = null) {
       const map = new Map(state.projects.map(p => [p.id, p]));
       let updated = false;
-      for (const inc of incomingProjects) {
-        const cur = map.get(inc.id);
-        if (!cur || (inc.rev || 0) > (cur.rev || 0) || (inc.updatedAt || 0) > (cur.updatedAt || 0)) {
-          map.set(inc.id, {
+      for (const ch of changeDocs) {
+        const id = ch.doc.id;
+        if (ch.type === "removed") {
+          if (map.has(id)) {
+            map.delete(id);
+            updated = true;
+          }
+          continue;
+        }
+        const inc = ch.doc.data();
+        const cur = map.get(id);
+        if (!cur || (inc.rev || 0) >= (cur.rev || 0) || (inc.updatedAt || 0) >= (cur.updatedAt || 0)) {
+          map.set(id, {
             ...inc,
+            id,
             teamMembers: Array.from(new Set([inc.ownerUid, ...(inc.teamMembers || [])].filter(Boolean)))
           });
           updated = true;
         }
       }
-      if (updated) {
+      if (updated || isInitial) {
         state.projects = Array.from(map.values());
         purgeExpiredTrash();
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        refreshActiveViews(notice);
+        refreshActiveViews(!isInitial ? notice : null);
       }
     }
 
@@ -453,7 +484,12 @@
       channel.onmessage = (ev) => {
         if (ev.data?.type === "STATE_SYNC" && ev.data.sourceDevice !== getDeviceId()) {
           if (Array.isArray(ev.data.users)) state.users = ev.data.users;
-          mergeProjectsFromPeer(ev.data.projects, "Ekip dosyası eş zamanlı güncellendi.");
+          if (Array.isArray(ev.data.projects)) {
+            state.projects = ev.data.projects;
+            purgeExpiredTrash();
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            refreshActiveViews("Ekip dosyası eş zamanlı güncellendi.");
+          }
         }
       };
     }
@@ -462,25 +498,65 @@
       if (ev.key === STORAGE_KEY && ev.newValue) {
         const next = normalizeState(JSON.parse(ev.newValue));
         state.users = next.users;
-        mergeProjectsFromPeer(next.projects, "Ekip dosyası eş zamanlı güncellendi.");
+        state.projects = next.projects;
+        refreshActiveViews("Ekip dosyası eş zamanlı güncellendi.");
       }
     });
 
     function initFirebaseSync() {
-      if (!FIREBASE_CONFIG || typeof firebase === "undefined") {
+      if (!FIREBASE_CONFIG || !FIREBASE_CONFIG.apiKey || typeof firebase === "undefined") {
         document.getElementById("modePill").textContent = "Ekip Senkron (Yerel)";
         return;
       }
       try {
         if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
         db = firebase.firestore();
-        document.getElementById("modePill").textContent = "Ekip Senkron (Canlı)";
+        document.getElementById("modePill").textContent = "ukufaprojects (Canlı)";
+
+        const seedAdmin = state.users.find(u => u.username === "admin");
+        if (seedAdmin) {
+          db.collection("ukufa_users").doc("admin").get().then(doc => {
+            if (!doc.exists) pushRemoteUser(seedAdmin);
+          }).catch(() => {});
+        }
+
         db.collection("ukufa_projects").onSnapshot((snap) => {
           isRemoteSyncing = true;
-          const remoteList = snap.docs.map(d => d.data());
-          mergeProjectsFromPeer(remoteList, "Bulut ekip dosyası senkronize edildi.");
+          const isInitial = !projectsSnapshotInitialized;
+          projectsSnapshotInitialized = true;
+          if (isInitial && snap.empty && state.projects.length > 0) {
+            state.projects.forEach(p => pushRemoteProject(p));
+          } else {
+            mergeProjectsFromSnapshot(snap.docChanges(), isInitial, "Bulut ekip dosyası senkronize edildi.");
+          }
           isRemoteSyncing = false;
+        }, () => {
+          document.getElementById("modePill").textContent = "Senkron Hata / Yerel";
         });
+
+        db.collection("ukufa_users").onSnapshot((snap) => {
+          isRemoteSyncing = true;
+          const isInitial = !usersSnapshotInitialized;
+          usersSnapshotInitialized = true;
+          if (!snap.empty) {
+            const remoteUsers = snap.docs.map(d => ({ ...d.data(), username: d.data().username || d.id }));
+            const adminInRemote = remoteUsers.some(u => u.role === "admin");
+            const localAdmin = state.users.find(u => u.role === "admin");
+            state.users = adminInRemote || !localAdmin ? remoteUsers : [localAdmin, ...remoteUsers];
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+
+            if (state.session) {
+              const cur = state.users.find(u => u.username === state.session.username);
+              if (!cur || cur.active === false) {
+                showDenied("Hesabınız sunucuda silindi veya pasifleştirildi.");
+              } else if (cur.role !== "admin" && cur.approvedDevice !== getDeviceId()) {
+                showDenied("Cihaz onayınız sunucuda kaldırıldı.");
+              }
+            }
+            if (!document.getElementById("adminView").classList.contains("hidden")) renderAdmin();
+          }
+          isRemoteSyncing = false;
+        }, () => {});
       } catch (e) {
         document.getElementById("modePill").textContent = "Ekip Senkron (Yerel)";
       }
@@ -618,7 +694,7 @@
         deletedAt: null, deletedBy: null, poles: []
       };
       state.projects.push(proj);
-      saveState(proj, true); closeModal(); renderProjects(); showToast("Ekip projesi oluşturuldu ve eşlendi.");
+      saveState(proj, true); closeModal(); renderProjects(); showToast("Ekip projesi oluşturuldu ve sunucuda eşlendi.");
     }
 
     function openTeamModal(projectId = null) {
@@ -635,7 +711,7 @@
       }).join("");
       document.getElementById("modalContent").innerHTML = `
         <h3 style="margin-top:0;color:var(--navy-950);">Ekip Üyeleri — ${p.code}</h3>
-        <p style="font-size:.84rem;color:var(--slate-500);">Seçili kullanıcılar bu dosyayı aynı anda görür ve değişiklikler eş zamanlı eşleşir.</p>
+        <p style="font-size:.84rem;color:var(--slate-500);">Seçili kullanıcılar bu dosyayı aynı anda görür ve değişiklikler sunucuda eş zamanlı eşleşir.</p>
         <div>${rows}</div>
         <div class="row" style="margin-top:14px;justify-content:flex-end;">
           <button class="btn-outline" onclick="closeModal()">İptal</button>
@@ -652,7 +728,7 @@
       p.rev = (p.rev || 1) + 1;
       p.updatedAt = Date.now();
       p.updatedBy = state.session.username;
-      saveState(p, true); closeModal(); refreshActiveViews("Ekip listesi eş zamanlı güncellendi.");
+      saveState(p, true); closeModal(); refreshActiveViews("Ekip listesi sunucuda güncellendi.");
     }
 
     function deleteProject(id) {
@@ -747,7 +823,7 @@
       p.lat = parseFloat(document.getElementById("epLat").value) || null;
       p.lng = parseFloat(document.getElementById("epLng").value) || null;
       p.rev = (p.rev || 1) + 1; p.updatedAt = Date.now(); p.updatedBy = state.session.username;
-      saveState(p, true); closeModal(); renderDetail(); showToast("Güncellendi ve ekiple eşlendi.");
+      saveState(p, true); closeModal(); renderDetail(); showToast("Güncellendi ve sunucuda eşlendi.");
     }
 
     function openPoleModal(poleId = null) {
@@ -795,7 +871,7 @@
       };
       p.poles = id ? p.poles.map(x => x.id === id ? data : x) : [...p.poles, data];
       p.rev = (p.rev || 1) + 1; p.updatedAt = Date.now(); p.updatedBy = state.session.username;
-      saveState(p, true); closeModal(); renderDetail(); showToast("Kaydedildi ve ekiple eşlendi.");
+      saveState(p, true); closeModal(); renderDetail(); showToast("Kaydedildi ve sunucuda eşlendi.");
     }
 
     function removePole(id) {
@@ -993,14 +1069,20 @@
       const rec = { username, pass, role: existing?.role === "admin" ? "admin" : "user", active, approvedDevice: dev };
       if (existing) Object.assign(existing, rec);
       else state.users.push(rec);
-      saveState(null, true); renderAdmin(); showToast("Kullanıcı kaydedildi.");
+      saveState(null, true);
+      pushRemoteUser(rec);
+      renderAdmin();
+      showToast("Kullanıcı kaydedildi ve sunucuda eşlendi.");
     }
 
     function toggleUserActive(username) {
       const u = state.users.find(x => x.username === username);
       if (!u || u.role === "admin") return;
       u.active = u.active === false ? true : false;
-      saveState(null, true); renderAdmin(); showToast(`${u.username} ${u.active ? "aktif" : "pasif"} yapıldı.`);
+      saveState(null, true);
+      pushRemoteUser(u);
+      renderAdmin();
+      showToast(`${u.username} ${u.active ? "aktif" : "pasif"} yapıldı.`);
     }
 
     function deleteUser(username) {
@@ -1027,13 +1109,14 @@
 
       saveState(changedProjects[0] || null, true);
       changedProjects.slice(1).forEach(p => pushRemoteProject(p));
+      deleteRemoteUser(username);
 
       if (loggedOutSelf) {
         showDenied("Hesabınız sistemden silindi.");
         return;
       }
       renderAdmin();
-      showToast(`${username} silindi ve ekip listelerinden çıkarıldı.`);
+      showToast(`${username} silindi ve sunucuda güncellendi.`);
     }
 
     function renderAdmin() {
@@ -1073,7 +1156,10 @@
 
     function purgeProject(id) {
       state.projects = state.projects.filter(x => x.id !== id);
-      saveState(null, true); renderAdmin(); showToast("Kalıcı silindi.");
+      saveState(null, true);
+      deleteRemoteProject(id);
+      renderAdmin();
+      showToast("Kalıcı silindi.");
     }
 
     function closeModal() { document.getElementById("modalBackdrop").classList.add("hidden"); }

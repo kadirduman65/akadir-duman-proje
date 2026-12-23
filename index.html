@@ -14,7 +14,6 @@
       --slate-700: #334155;
       --slate-500: #64748b;
       --slate-200: #e2e8f0;
-      --slate-100: #f1f5f9;
       --surface: #ffffff;
       --amber: #b45309;
       --teal: #0f766e;
@@ -39,7 +38,7 @@
       justify-content: space-between;
       border-bottom: 3px solid var(--amber);
     }
-    .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; letter-spacing: .02em; }
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; }
     .brand-mark {
       background: var(--amber);
       color: #fff;
@@ -67,14 +66,17 @@
     .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
-    label { display: block; font-size: .78rem; font-weight: 700; color: var(--slate-700); margin-bottom: 4px; text-transform: uppercase; letter-spacing: .03em; }
+    label {
+      display: block; font-size: .78rem; font-weight: 700;
+      color: var(--slate-700); margin-bottom: 4px; text-transform: uppercase;
+    }
     input, select {
       width: 100%; padding: 9px 10px; border: 1px solid #94a3b8;
       border-radius: 4px; font-size: .9rem; background: #fff; color: var(--slate-900);
     }
     button {
       border: 1px solid transparent; border-radius: 4px; padding: 8px 13px;
-      font-weight: 700; cursor: pointer; font-size: .86rem; letter-spacing: .01em;
+      font-weight: 700; cursor: pointer; font-size: .86rem;
     }
     .btn-navy { background: var(--navy-900); color: #fff; }
     .btn-teal { background: var(--teal); color: #fff; }
@@ -85,18 +87,24 @@
     .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
     .tab.active { background: var(--navy-950); color: #fff; }
 
-    /* A4 Mühendislik Paftası */
     .a4-frame {
-      width: 210mm;
-      min-height: 297mm;
+      width: 794px;
+      max-width: 100%;
       margin: 0 auto;
       background: #fff;
-      padding: 10mm;
+      padding: 18px;
       border: 1.5px solid var(--line);
       box-shadow: 0 10px 28px rgba(7, 25, 45, .16);
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 10px;
+    }
+    .a4-frame.pdf-export-mode {
+      width: 794px !important;
+      max-width: 794px !important;
+      padding: 16px !important;
+      box-shadow: none !important;
+      gap: 8px !important;
     }
     .sheet-titlebar {
       display: flex;
@@ -107,44 +115,27 @@
       padding: 8px 12px;
       background: #f8fafc;
     }
-    .sheet-titlebar h3 { margin: 0; font-size: 1.05rem; color: var(--navy-950); }
-    .sheet-meta { font-size: .76rem; color: var(--slate-700); line-height: 1.45; }
+    .sheet-titlebar h3 { margin: 0; font-size: 1rem; color: var(--navy-950); }
+    .sheet-meta { font-size: .74rem; color: var(--slate-700); line-height: 1.4; }
     .kroki-box {
       border: 1.5px solid var(--line);
       background: #fff;
       padding: 6px;
-      flex: 1;
-      display: flex;
-      flex-direction: column;
+      overflow: hidden;
     }
-    .kroki-box svg { width: 100%; height: auto; display: block; }
-    .spec-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: .72rem;
-    }
+    .kroki-box svg { width: 100%; height: auto; max-height: 430px; display: block; }
+    .spec-table { width: 100%; border-collapse: collapse; font-size: .7rem; }
     .spec-table th, .spec-table td {
-      border: 1px solid var(--line);
-      padding: 4px 6px;
-      text-align: left;
-      vertical-align: top;
+      border: 1px solid var(--line); padding: 4px 5px; text-align: left; vertical-align: top;
     }
-    .spec-table th {
-      background: var(--navy-900);
-      color: #fff;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: .02em;
-    }
+    .spec-table th { background: var(--navy-900); color: #fff; font-weight: 700; text-transform: uppercase; }
+    .a4-frame.pdf-export-mode .spec-table { font-size: 9.5px !important; }
+    .a4-frame.pdf-export-mode .spec-table th,
+    .a4-frame.pdf-export-mode .spec-table td { padding: 3px 4px !important; }
     .sheet-footer {
-      border: 1.5px solid var(--line);
-      padding: 6px 10px;
-      font-size: .72rem;
-      display: flex;
-      justify-content: space-between;
-      background: #f8fafc;
+      border: 1.5px solid var(--line); padding: 6px 10px; font-size: .72rem;
+      display: flex; justify-content: space-between; background: #f8fafc;
     }
-
     .modal-backdrop {
       position: fixed; inset: 0; background: rgba(7, 25, 45, .65);
       display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 60;
@@ -158,20 +149,13 @@
       color: #fff; border-left: 4px solid var(--amber); padding: 10px 16px;
       border-radius: 4px; z-index: 90; font-size: .88rem;
     }
-
     @page { size: A4 portrait; margin: 6mm; }
     @media print {
       .no-print { display: none !important; }
       body { background: #fff; margin: 0; }
       .container { max-width: none; margin: 0; padding: 0; }
       .panel { border: 0; padding: 0; margin: 0; }
-      .a4-frame {
-        width: 100%;
-        min-height: auto;
-        box-shadow: none;
-        padding: 4mm;
-        page-break-inside: avoid;
-      }
+      .a4-frame { width: 100%; box-shadow: none; padding: 4mm; page-break-inside: avoid; }
     }
   </style>
 </head>
@@ -315,7 +299,7 @@
     ];
     const CONDUCTOR_TYPES = ["2 X 16 + 25 mm²", "3 X 16 / 16 + 25 mm²", "3 X 25 / 16 + 35 mm²", "3*70"];
     const WATT_OPTIONS = ["70W", "100W", "150W", "250W", "400W"];
-    const STORAGE_KEY = "akd_pro_v2";
+    const STORAGE_KEY = "akd_pro_v3";
 
     function getDeviceId() {
       let id = localStorage.getItem("akd_device_id");
@@ -535,31 +519,26 @@
       const svg = document.getElementById("krokiSvg");
       const poles = p.poles || [];
       const coords = {};
-      const byParent = {};
-      poles.forEach(pole => (byParent[pole.parentNo ?? "root"] = byParent[pole.parentNo ?? "root"] || []).push(pole));
-
       const depthOf = (pole, seen = new Set()) => {
         if (!pole.parentNo || seen.has(pole.no)) return 0;
         seen.add(pole.no);
         const parent = poles.find(x => x.no === pole.parentNo);
         return parent ? depthOf(parent, seen) + 1 : 0;
       };
-
       const byDepth = {};
       poles.forEach(pole => {
         const d = depthOf(pole);
         (byDepth[d] = byDepth[d] || []).push(pole);
       });
-
-      const colStep = 210, rowStep = 115, padX = 95, padY = 85;
-      let maxX = 760, maxY = 300;
+      const colStep = 200, rowStep = 105, padX = 85, padY = 75;
+      let maxX = 760, maxY = 280;
       Object.entries(byDepth).forEach(([d, arr]) => {
         const x = padX + Number(d) * colStep;
         arr.forEach((pole, idx) => {
           const y = padY + idx * rowStep;
           coords[pole.no] = { x, y };
-          maxX = Math.max(maxX, x + 130);
-          maxY = Math.max(maxY, y + 85);
+          maxX = Math.max(maxX, x + 120);
+          maxY = Math.max(maxY, y + 70);
         });
       });
 
@@ -618,20 +597,73 @@
       }, () => showToast("Konum izni yok."));
     }
 
-    function exportPdf() {
+    async function exportPdf() {
       const p = currentProject();
-      const el = document.getElementById("a4-document");
-      if (typeof html2pdf === "function") {
-        html2pdf().set({
-          margin: [4, 4, 4, 4],
-          filename: `${p.code}_A_Kadir_Duman_A4.pdf`,
-          image: { type: "jpeg", quality: 1 },
-          html2canvas: { scale: 2, useCORS: true, scrollY: 0 },
-          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
-          pagebreak: { mode: ["avoid-all"] }
-        }).from(el).save().catch(() => window.print());
-      } else {
+      const src = document.getElementById("a4-document");
+      if (!p || !src || typeof html2pdf !== "function") {
         window.print();
+        return;
+      }
+
+      const host = document.createElement("div");
+      host.style.cssText = "position:fixed;left:-10000px;top:0;width:794px;background:#fff;z-index:-1;";
+      const clone = src.cloneNode(true);
+      clone.classList.add("pdf-export-mode");
+
+      const origSvg = src.querySelector("#krokiSvg");
+      const cloneSvg = clone.querySelector("#krokiSvg");
+      if (origSvg && cloneSvg) {
+        const vb = (origSvg.getAttribute("viewBox") || "0 0 794 340").split(" ").map(Number);
+        const vbW = vb[2] || 794;
+        const vbH = vb[3] || 340;
+        const targetW = 748;
+        const targetH = Math.min(420, Math.round((vbH / vbW) * targetW));
+        cloneSvg.setAttribute("width", String(targetW));
+        cloneSvg.setAttribute("height", String(targetH));
+        cloneSvg.style.width = targetW + "px";
+        cloneSvg.style.height = targetH + "px";
+      }
+
+      host.appendChild(clone);
+      document.body.appendChild(host);
+
+      try {
+        const worker = html2pdf().set({
+          margin: 0,
+          filename: `${p.code}_A_Kadir_Duman_A4.pdf`,
+          image: { type: "jpeg", quality: 0.98 },
+          html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff", windowWidth: 794 },
+          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
+        }).from(clone);
+
+        const canvas = await worker.toCanvas().get("canvas");
+        const pdf = await worker.toPdf().get("pdf");
+        const pageW = pdf.internal.pageSize.getWidth();
+        const pageH = pdf.internal.pageSize.getHeight();
+        const pad = 6;
+        const availW = pageW - pad * 2;
+        const availH = pageH - pad * 2;
+
+        const imgRatio = canvas.width / canvas.height;
+        const pageRatio = availW / availH;
+        let drawW = availW;
+        let drawH = availH;
+        if (imgRatio > pageRatio) drawH = availW / imgRatio;
+        else drawW = availH * imgRatio;
+
+        const x = (pageW - drawW) / 2;
+        const y = pad;
+        const imgData = canvas.toDataURL("image/jpeg", 0.98);
+        pdf.deletePage(1);
+        pdf.addPage("a4", "portrait");
+        pdf.addImage(imgData, "JPEG", x, y, drawW, drawH);
+        pdf.save(`${p.code}_A_Kadir_Duman_A4.pdf`);
+        showToast("Tek sayfa A4 PDF indirildi.");
+      } catch (err) {
+        console.error(err);
+        window.print();
+      } finally {
+        host.remove();
       }
     }
 

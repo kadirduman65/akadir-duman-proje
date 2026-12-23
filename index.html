@@ -92,10 +92,12 @@
       display: block; font-size: .78rem; font-weight: 700;
       color: var(--slate-700); margin-bottom: 4px; text-transform: uppercase;
     }
-    input, select {
+    input, select, textarea {
       width: 100%; padding: 9px 10px; border: 1px solid #94a3b8;
       border-radius: 4px; font-size: .9rem; background: #fff; color: var(--slate-900);
+      font-family: inherit;
     }
+    textarea { resize: vertical; min-height: 70px; }
     button {
       border: 1px solid transparent; border-radius: 4px; padding: 8px 13px;
       font-weight: 700; cursor: pointer; font-size: .86rem;
@@ -137,7 +139,7 @@
       overflow: auto;
     }
     .kroki-box svg { width: 100%; height: auto; min-height: 360px; display: block; }
-    .spec-table { width: 100%; border-collapse: collapse; font-size: .74rem; }
+    .spec-table { width: 100%; border-collapse: collapse; font-size: .72rem; }
     .spec-table th, .spec-table td {
       border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top;
     }
@@ -152,7 +154,7 @@
     }
     .modal {
       background: #fff; border: 2px solid var(--navy-900); border-radius: 6px;
-      width: 100%; max-width: 720px; max-height: 90vh; overflow: auto; padding: 20px;
+      width: 100%; max-width: 760px; max-height: 90vh; overflow: auto; padding: 20px;
     }
     .toast {
       position: fixed; bottom: 18px; right: 18px; background: var(--navy-950);
@@ -262,10 +264,13 @@
                 <th>Etiket</th>
                 <th>Direk</th>
                 <th>Konsol</th>
+                <th>Makiz</th>
+                <th>K1 Gergi</th>
                 <th>Armatür</th>
                 <th>Sayaç</th>
                 <th>Abone</th>
                 <th>İletken</th>
+                <th>Açıklama</th>
               </tr>
             </thead>
             <tbody id="poleTableBody"></tbody>
@@ -353,6 +358,7 @@
 
     const APP_CONFIG = { trashRetentionMs: 24 * 60 * 60 * 1000 };
     const POLE_TYPES = [
+      "9A",
       "G-10I (207 kg)", "G-12I (258 kg)", "G-K1 (326 kg)", "G-K2 (504 kg)",
       'G-10I" (230 kg)', 'G-12I" (298 kg)', 'G-12I"+2mt (347 kg)', 'G-K1" (373 kg)',
       'G-K2" (418 kg)', 'G-K3" (566 kg)', 'G-K4" (790 kg)', "G-N-12 (1/0) (496 kg)"
@@ -374,9 +380,9 @@
       "3*70"
     ];
     const WATT_OPTIONS = ["70W", "100W", "150W", "250W", "400W"];
-    const STORAGE_KEY = "akd_pro_ukufaprojects_groups_v1";
-    const LEGACY_STORAGE_KEYS = ["akd_pro_ukufaprojects_v1", "akd_pro_v8", "akd_pro_v7", "akd_pro_v6", "akd_pro_v5"];
-    const CHANNEL_NAME = "akd_team_sync_ukufaprojects_groups_v1";
+    const STORAGE_KEY = "akd_pro_ukufaprojects_groups_v2";
+    const LEGACY_STORAGE_KEYS = ["akd_pro_ukufaprojects_groups_v1", "akd_pro_ukufaprojects_v1", "akd_pro_v8", "akd_pro_v7", "akd_pro_v6", "akd_pro_v5"];
+    const CHANNEL_NAME = "akd_team_sync_ukufaprojects_groups_v2";
     const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(CHANNEL_NAME) : null;
 
     let db = null;
@@ -417,9 +423,9 @@
           rev: 1, updatedAt: Date.now(), updatedBy: "admin",
           lat: 38.4891, lng: 43.3832, deletedAt: null, deletedBy: null,
           poles: [
-            { id: "p1", no: 1, parentNo: null, tag: "767585", poleType: POLE_TYPES[2], consoleType: CONSOLE_TYPES[0], consoleCount: 2, armature: "Var", watt: "70W", meterCount: 1, meterMt: 15, meterPhase: "Monofaz", subCount: 2, subMt: 20, subPhase: "Trifaz", conductor: "2 X 16 + 25 mm²" },
-            { id: "p2", no: 2, parentNo: 1, tag: "767586", poleType: POLE_TYPES[0], consoleType: CONSOLE_TYPES[1], consoleCount: 1, armature: "Yok", watt: "", meterCount: 0, meterMt: 0, meterPhase: "Monofaz", subCount: 1, subMt: 10, subPhase: "Monofaz", conductor: "3*50" },
-            { id: "p3", no: 3, parentNo: 1, tag: "767587", poleType: POLE_TYPES[1], consoleType: CONSOLE_TYPES[2], consoleCount: 1, armature: "Var", watt: "150W", meterCount: 2, meterMt: 25, meterPhase: "Trifaz", subCount: 0, subMt: 0, subPhase: "Trifaz", conductor: "3*70" }
+            { id: "p1", no: 1, parentNo: null, tag: "767585", poleType: "G-K1 (326 kg)", consoleType: CONSOLE_TYPES[0], consoleCount: 2, makizCount: 2, k1GergiCount: 1, armature: "Var", watt: "70W", meterCount: 1, meterMt: 15, meterPhase: "Monofaz", subCount: 2, subMt: 20, subPhase: "Trifaz", conductor: "2 X 16 + 25 mm²", note: "Ana çıkış direği" },
+            { id: "p2", no: 2, parentNo: 1, tag: "767586", poleType: "9A", consoleType: CONSOLE_TYPES[1], consoleCount: 1, makizCount: 1, k1GergiCount: 0, armature: "Yok", watt: "", meterCount: 0, meterMt: 0, meterPhase: "Monofaz", subCount: 1, subMt: 10, subPhase: "Monofaz", conductor: "3*50", note: "" },
+            { id: "p3", no: 3, parentNo: 1, tag: "767587", poleType: "G-12I (258 kg)", consoleType: CONSOLE_TYPES[2], consoleCount: 1, makizCount: 0, k1GergiCount: 2, armature: "Var", watt: "150W", meterCount: 2, meterMt: 25, meterPhase: "Trifaz", subCount: 0, subMt: 0, subPhase: "Trifaz", conductor: "3*70", note: "Yol kenarı çatal" }
           ]
         }]
       };
@@ -449,7 +455,13 @@
         teamId: p.teamId && s.teams.some(t => t.id === p.teamId) ? p.teamId : defaultTeamId,
         rev: p.rev || 1,
         updatedAt: p.updatedAt || Date.now(),
-        updatedBy: p.updatedBy || p.ownerUid || "admin"
+        updatedBy: p.updatedBy || p.ownerUid || "admin",
+        poles: (p.poles || []).map(pole => ({
+          ...pole,
+          makizCount: Number.isFinite(Number(pole.makizCount)) ? Number(pole.makizCount) : 0,
+          k1GergiCount: Number.isFinite(Number(pole.k1GergiCount)) ? Number(pole.k1GergiCount) : 0,
+          note: String(pole.note || "").trim()
+        }))
       }));
       return s;
     }
@@ -635,10 +647,10 @@
           if (map.has(id)) { map.delete(id); updated = true; }
           continue;
         }
-        const inc = ch.doc.data();
+        const inc = normalizeState({ projects: [{ ...ch.doc.data(), id }] }).projects[0];
         const cur = map.get(id);
         if (!cur || (inc.rev || 0) >= (cur.rev || 0) || (inc.updatedAt || 0) >= (cur.updatedAt || 0)) {
-          map.set(id, { ...inc, id });
+          map.set(id, inc);
           updated = true;
         }
       }
@@ -656,7 +668,7 @@
           if (Array.isArray(ev.data.users)) state.users = ev.data.users;
           if (Array.isArray(ev.data.teams)) state.teams = ev.data.teams;
           if (Array.isArray(ev.data.projects)) {
-            state.projects = ev.data.projects;
+            state.projects = normalizeState({ projects: ev.data.projects, teams: state.teams, users: state.users }).projects;
             purgeExpiredTrash();
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
             refreshActiveViews("Grup dosyaları eş zamanlı güncellendi.");
@@ -1061,15 +1073,21 @@
           <div><label>Direk Tipi</label><select id="fPole">${opts(POLE_TYPES, ex?.poleType)}</select></div>
           <div><label>Konsol Tipi</label><select id="fConsole">${opts(CONSOLE_TYPES, ex?.consoleType)}</select></div>
           <div><label>Konsol Adet</label><select id="fConsoleCount">${rng(0, 6, ex?.consoleCount ?? 1)}</select></div>
+          <div><label>Makiz Adet (0/10)</label><select id="fMakizCount">${rng(0, 10, ex?.makizCount ?? 0)}</select></div>
+          <div><label>K1 Gergi Adet (0/10)</label><select id="fK1GergiCount">${rng(0, 10, ex?.k1GergiCount ?? 0)}</select></div>
           <div><label>Armatür</label><select id="fArm"><option ${ex?.armature === "Var" ? "selected" : ""}>Var</option><option ${ex?.armature !== "Var" ? "selected" : ""}>Yok</option></select></div>
           <div><label>Watt</label><select id="fWatt">${opts(WATT_OPTIONS, ex?.watt)}</select></div>
           <div><label>İletken</label><select id="fCond">${opts(CONDUCTOR_TYPES, ex?.conductor)}</select></div>
           <div><label>Sayaç Adet</label><select id="fMeterCnt">${rng(0, 10, ex?.meterCount ?? 0)}</select></div>
-          <div><label>Sayaç mt</label><select id="fMeterMt">${rng(0, 100, ex?.meterMt ?? 0)}</select></div>
+          <div><label>Sayaç mt (0/100)</label><select id="fMeterMt">${rng(0, 100, ex?.meterMt ?? 0)}</select></div>
           <div><label>Sayaç Kablo</label><select id="fMeterPh"><option ${ex?.meterPhase === "Monofaz" ? "selected" : ""}>Monofaz</option><option ${ex?.meterPhase === "Trifaz" ? "selected" : ""}>Trifaz</option></select></div>
           <div><label>Abone Adet</label><select id="fSubCnt">${rng(0, 10, ex?.subCount ?? 0)}</select></div>
-          <div><label>Abone mt</label><select id="fSubMt">${rng(0, 100, ex?.subMt ?? 0)}</select></div>
+          <div><label>Abone mt (0/100)</label><select id="fSubMt">${rng(0, 100, ex?.subMt ?? 0)}</select></div>
           <div><label>Abone Kablo</label><select id="fSubPh"><option ${ex?.subPhase === "Monofaz" ? "selected" : ""}>Monofaz</option><option ${ex?.subPhase === "Trifaz" ? "selected" : ""}>Trifaz</option></select></div>
+        </div>
+        <div style="margin-top:12px;">
+          <label>Açıklama / Detay (PDF'e İşlenir)</label>
+          <textarea id="fNote" placeholder="Direk, gergi, geçiş veya saha notu...">${ex?.note ?? ""}</textarea>
         </div>
         <div class="row" style="margin-top:14px;justify-content:space-between;">
           ${ex ? `<button class="btn-danger" onclick="removePole('${ex.id}')">Sil</button>` : "<span></span>"}
@@ -1081,13 +1099,25 @@
     function savePole(id) {
       const p = currentProject();
       const data = {
-        id: id || ("p-" + Date.now()), no: parseInt(document.getElementById("fNo").value, 10) || 1,
+        id: id || ("p-" + Date.now()),
+        no: parseInt(document.getElementById("fNo").value, 10) || 1,
         parentNo: document.getElementById("fParent").value ? parseInt(document.getElementById("fParent").value, 10) : null,
-        tag: document.getElementById("fTag").value.trim(), poleType: document.getElementById("fPole").value,
-        consoleType: document.getElementById("fConsole").value, consoleCount: parseInt(document.getElementById("fConsoleCount").value, 10),
-        armature: document.getElementById("fArm").value, watt: document.getElementById("fWatt").value, conductor: document.getElementById("fCond").value,
-        meterCount: parseInt(document.getElementById("fMeterCnt").value, 10), meterMt: parseInt(document.getElementById("fMeterMt").value, 10), meterPhase: document.getElementById("fMeterPh").value,
-        subCount: parseInt(document.getElementById("fSubCnt").value, 10), subMt: parseInt(document.getElementById("fSubMt").value, 10), subPhase: document.getElementById("fSubPh").value
+        tag: document.getElementById("fTag").value.trim(),
+        poleType: document.getElementById("fPole").value,
+        consoleType: document.getElementById("fConsole").value,
+        consoleCount: parseInt(document.getElementById("fConsoleCount").value, 10),
+        makizCount: parseInt(document.getElementById("fMakizCount").value, 10) || 0,
+        k1GergiCount: parseInt(document.getElementById("fK1GergiCount").value, 10) || 0,
+        armature: document.getElementById("fArm").value,
+        watt: document.getElementById("fWatt").value,
+        conductor: document.getElementById("fCond").value,
+        meterCount: parseInt(document.getElementById("fMeterCnt").value, 10),
+        meterMt: parseInt(document.getElementById("fMeterMt").value, 10),
+        meterPhase: document.getElementById("fMeterPh").value,
+        subCount: parseInt(document.getElementById("fSubCnt").value, 10),
+        subMt: parseInt(document.getElementById("fSubMt").value, 10),
+        subPhase: document.getElementById("fSubPh").value,
+        note: document.getElementById("fNote").value.trim()
       };
       p.poles = id ? p.poles.map(x => x.id === id ? data : x) : [...p.poles, data];
       p.rev = (p.rev || 1) + 1; p.updatedAt = Date.now(); p.updatedBy = state.session.username;
@@ -1142,12 +1172,15 @@
           <td>${pole.tag || "-"}</td>
           <td>${pole.poleType}</td>
           <td>${pole.consoleType} (${pole.consoleCount})</td>
+          <td>${pole.makizCount ?? 0}</td>
+          <td>${pole.k1GergiCount ?? 0}</td>
           <td>${pole.armature}${pole.armature === "Var" ? " / " + pole.watt : ""}</td>
           <td>${pole.meterCount} (${pole.meterMt}m, ${pole.meterPhase})</td>
           <td>${pole.subCount} (${pole.subMt}m, ${pole.subPhase})</td>
           <td>${pole.conductor}</td>
+          <td>${pole.note || "-"}</td>
         </tr>
-      `).join("") || `<tr><td colspan="9">Direk kaydı yok.</td></tr>`;
+      `).join("") || `<tr><td colspan="12">Direk kaydı yok.</td></tr>`;
     }
 
     function renderGpsTab(p) {
@@ -1188,8 +1221,9 @@
       const { coords, maxX, maxY } = computeLayout(poles);
       const boxX = margin + 4, boxY = margin + 18;
       const boxW = pageW - (margin + 4) * 2;
-      const tableReserve = poles.length > 0 ? Math.min(82, 16 + poles.length * 6.5) : 14;
-      const boxH = Math.max(95, pageH - margin - 14 - boxY - tableReserve);
+      const notesExist = poles.some(x => x.note && String(x.note).trim().length > 0);
+      const tableReserve = poles.length > 0 ? Math.min(92, 18 + poles.length * 6.8 + (notesExist ? 10 : 0)) : 14;
+      const boxH = Math.max(90, pageH - margin - 14 - boxY - tableReserve);
 
       doc.setDrawColor(30, 41, 59);
       doc.setLineWidth(0.4);
@@ -1248,20 +1282,23 @@
         asciiSafe(pole.tag || "-"),
         asciiSafe(pole.poleType),
         asciiSafe(`${pole.consoleType} (${pole.consoleCount})`),
+        String(pole.makizCount ?? 0),
+        String(pole.k1GergiCount ?? 0),
         asciiSafe(`${pole.armature}${pole.armature === "Var" ? " / " + pole.watt : ""}`),
         asciiSafe(`${pole.meterCount} (${pole.meterMt}m, ${pole.meterPhase})`),
         asciiSafe(`${pole.subCount} (${pole.subMt}m, ${pole.subPhase})`),
-        asciiSafe(pole.conductor)
+        asciiSafe(pole.conductor),
+        asciiSafe(pole.note || "-")
       ]);
 
       if (typeof doc.autoTable === "function") {
         doc.autoTable({
           startY: boxY + boxH + 3,
           margin: { left: boxX, right: boxX, bottom: margin + 10 },
-          head: [["No", "Cikis", "Etiket", "Direk", "Konsol", "Armatur", "Sayac", "Abone", "Iletken"]],
+          head: [["No", "Cikis", "Etiket", "Direk", "Konsol", "Makiz", "K1 Gergi", "Armatur", "Sayac", "Abone", "Iletken", "Aciklama"]],
           body: tableRows,
-          styles: { fontSize: 7.2, cellPadding: 1.5, lineColor: [30, 41, 59], lineWidth: 0.25, textColor: [15, 23, 42] },
-          headStyles: { fillColor: [11, 37, 69], textColor: [255, 255, 255], fontSize: 7.5 }
+          styles: { fontSize: 6.8, cellPadding: 1.4, lineColor: [30, 41, 59], lineWidth: 0.25, textColor: [15, 23, 42] },
+          headStyles: { fillColor: [11, 37, 69], textColor: [255, 255, 255], fontSize: 7.1 }
         });
       }
 

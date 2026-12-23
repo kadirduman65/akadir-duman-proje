@@ -165,6 +165,7 @@
       color: var(--danger);
       word-break: break-word;
     }
+    .chk-grid { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
   </style>
 </head>
 <body>
@@ -205,7 +206,8 @@
             <small id="scopeNote" style="color:var(--slate-500);"></small>
           </div>
           <div class="row">
-            <input id="projectSearch" placeholder="Kod veya hat adı ara..." oninput="renderProjects()" style="width:220px;" />
+            <select id="groupFilter" onchange="renderProjects()" style="width:200px;"></select>
+            <input id="projectSearch" placeholder="Kod veya hat adı ara..." oninput="renderProjects()" style="width:210px;" />
             <button class="btn-outline" onclick="exportBackupJson()">Yedek İndir</button>
             <button class="btn-outline" onclick="triggerRestoreJson()">Yedek Yükle</button>
             <input type="file" id="backupFileInput" accept="application/json,.json" class="hidden" onchange="handleRestoreFile(event)" />
@@ -224,7 +226,6 @@
             <h2 id="detailTitle" style="margin:0;color:var(--navy-950);"></h2>
           </div>
           <div class="row">
-            <button class="btn-outline" onclick="openTeamModal()">Ekip Yönet</button>
             <button class="btn-outline" onclick="openEditProjectModal()">Düzenle</button>
             <button class="btn-teal" onclick="openPoleModal()">Direk Ekle</button>
             <button class="btn-navy" onclick="goToProjectMaps()">Konuma Git</button>
@@ -283,13 +284,30 @@
     <section id="adminView" class="hidden">
       <div class="panel">
         <div class="row" style="justify-content:space-between;">
-          <h2 style="margin:0;color:var(--navy-950);">Yönetici Paneli — Kullanıcı Aktivasyonu</h2>
+          <h2 style="margin:0;color:var(--navy-950);">Yönetici Paneli — Ekip / Grup Kurulumu</h2>
           <div class="row">
             <button class="btn-outline" onclick="exportBackupJson()">Yedek İndir</button>
             <button class="btn-outline" onclick="triggerRestoreJson()">Yedek Yükle</button>
             <button class="btn-outline" onclick="showView('projectsView')">Projelerime Dön</button>
           </div>
         </div>
+        <div class="grid-3" style="margin:14px 0;">
+          <div><label>Grup / Ekip Adı</label><input id="newTeamName" placeholder="Örn: 1. Bölge Saha Ekibi" /></div>
+          <div><label>Düzenlenecek Grup (Opsiyonel)</label><select id="editTeamSelect" onchange="loadTeamIntoForm()"><option value="">+ Yeni Grup Oluştur</option></select></div>
+        </div>
+        <div>
+          <label>Gruptaki Üyeler (Bu kişilerin tüm verileri birbirine görünür)</label>
+          <div class="chk-grid" id="teamMembersPicker"></div>
+        </div>
+        <div class="row" style="margin-top:12px;">
+          <button class="btn-teal" onclick="saveTeamGroup()">Grubu Kaydet ve Eşle</button>
+          <button class="btn-outline" onclick="resetTeamForm()">Formu Temizle</button>
+        </div>
+        <div id="teamsList" style="margin-top:14px;"></div>
+      </div>
+
+      <div class="panel">
+        <h3 style="margin-top:0;color:var(--navy-950);">Kullanıcı Aktivasyonu ve Grup Ataması</h3>
         <div class="grid-3" style="margin:14px 0;">
           <div><label>Kullanıcı Adı</label><input id="newUserName" placeholder="ekip1" /></div>
           <div><label>Şifre</label><input id="newUserPass" placeholder="Güçlü şifre" /></div>
@@ -356,14 +374,15 @@
       "3*70"
     ];
     const WATT_OPTIONS = ["70W", "100W", "150W", "250W", "400W"];
-    const STORAGE_KEY = "akd_pro_ukufaprojects_v1";
-    const LEGACY_STORAGE_KEYS = ["akd_pro_v8", "akd_pro_v7", "akd_pro_v6", "akd_pro_v5"];
-    const CHANNEL_NAME = "akd_team_sync_ukufaprojects_v1";
+    const STORAGE_KEY = "akd_pro_ukufaprojects_groups_v1";
+    const LEGACY_STORAGE_KEYS = ["akd_pro_ukufaprojects_v1", "akd_pro_v8", "akd_pro_v7", "akd_pro_v6", "akd_pro_v5"];
+    const CHANNEL_NAME = "akd_team_sync_ukufaprojects_groups_v1";
     const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(CHANNEL_NAME) : null;
 
     let db = null;
     let isRemoteSyncing = false;
     let usersSnapshotInitialized = false;
+    let teamsSnapshotInitialized = false;
     let projectsSnapshotInitialized = false;
 
     function asciiSafe(str) {
@@ -391,15 +410,16 @@
       return {
         session: null,
         users: [{ username: "admin", pass: "1234", role: "admin", active: true, approvedDevice: dev }],
+        teams: [{ id: "GRP-GENEL", name: "Genel Saha Grubu", members: ["admin"], updatedAt: Date.now() }],
         projects: [{
           id: "PRJ-1", code: "KD-0001", name: "Van Merkez Çatal Hat",
-          ownerUid: "admin", teamMembers: ["admin"],
+          ownerUid: "admin", teamId: "GRP-GENEL",
           rev: 1, updatedAt: Date.now(), updatedBy: "admin",
           lat: 38.4891, lng: 43.3832, deletedAt: null, deletedBy: null,
           poles: [
             { id: "p1", no: 1, parentNo: null, tag: "767585", poleType: POLE_TYPES[2], consoleType: CONSOLE_TYPES[0], consoleCount: 2, armature: "Var", watt: "70W", meterCount: 1, meterMt: 15, meterPhase: "Monofaz", subCount: 2, subMt: 20, subPhase: "Trifaz", conductor: "2 X 16 + 25 mm²" },
-            { id: "p2", no: 2, parentNo: 1, tag: "767586", poleType: POLE_TYPES[0], consoleType: CONSOLE_TYPES[1], consoleCount: 1, armature: "Yok", watt: "", meterCount: 0, meterMt: 1, meterPhase: "Monofaz", subCount: 1, subMt: 10, subPhase: "Monofaz", conductor: "3*50" },
-            { id: "p3", no: 3, parentNo: 1, tag: "767587", poleType: POLE_TYPES[1], consoleType: CONSOLE_TYPES[2], consoleCount: 1, armature: "Var", watt: "150W", meterCount: 2, meterMt: 25, meterPhase: "Trifaz", subCount: 0, subMt: 1, subPhase: "Trifaz", conductor: "3*70" }
+            { id: "p2", no: 2, parentNo: 1, tag: "767586", poleType: POLE_TYPES[0], consoleType: CONSOLE_TYPES[1], consoleCount: 1, armature: "Yok", watt: "", meterCount: 0, meterMt: 0, meterPhase: "Monofaz", subCount: 1, subMt: 10, subPhase: "Monofaz", conductor: "3*50" },
+            { id: "p3", no: 3, parentNo: 1, tag: "767587", poleType: POLE_TYPES[1], consoleType: CONSOLE_TYPES[2], consoleCount: 1, armature: "Var", watt: "150W", meterCount: 2, meterMt: 25, meterPhase: "Trifaz", subCount: 0, subMt: 0, subPhase: "Trifaz", conductor: "3*70" }
           ]
         }]
       };
@@ -416,9 +436,17 @@
         approvedDevice: u.approvedDevice ? String(u.approvedDevice).trim() : null,
         active: u.active !== false
       }));
+      s.teams = (s.teams || []).map(t => ({
+        id: String(t.id || ("GRP-" + Date.now())).trim(),
+        name: String(t.name || "İsimsiz Grup").trim(),
+        members: Array.from(new Set((t.members || []).map(m => String(m || "").trim()).filter(Boolean))),
+        updatedAt: t.updatedAt || Date.now()
+      }));
+      if (!s.teams.length) s.teams = base.teams;
+      const defaultTeamId = s.teams[0].id;
       s.projects = (s.projects || []).map(p => ({
         ...p,
-        teamMembers: Array.from(new Set([p.ownerUid, ...(p.teamMembers || [])].filter(Boolean))),
+        teamId: p.teamId && s.teams.some(t => t.id === p.teamId) ? p.teamId : defaultTeamId,
         rev: p.rev || 1,
         updatedAt: p.updatedAt || Date.now(),
         updatedBy: p.updatedBy || p.ownerUid || "admin"
@@ -432,7 +460,8 @@
       for (const k of LEGACY_STORAGE_KEYS) {
         const legacyRaw = localStorage.getItem(k);
         if (legacyRaw) {
-          const migrated = normalizeState(JSON.parse(legacyRaw));
+          const parsed = JSON.parse(legacyRaw);
+          const migrated = normalizeState(parsed);
           localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
           return migrated;
         }
@@ -451,6 +480,15 @@
     function purgeExpiredTrash() {
       const now = Date.now();
       state.projects = state.projects.filter(p => !p.deletedAt || (now - p.deletedAt) < APP_CONFIG.trashRetentionMs);
+    }
+
+    function getTeamById(teamId) {
+      return state.teams.find(t => t.id === teamId) || null;
+    }
+
+    function getUserTeams(username) {
+      if (!username) return [];
+      return state.teams.filter(t => Array.isArray(t.members) && t.members.includes(username));
     }
 
     function pushRemoteProject(project) {
@@ -473,12 +511,28 @@
       db.collection("ukufa_users").doc(username).delete().catch(err => setDiag(err.message));
     }
 
+    function pushRemoteTeam(team) {
+      if (!db || isRemoteSyncing) return;
+      db.collection("ukufa_teams").doc(team.id).set(team, { merge: true }).catch(err => setDiag(err.message));
+    }
+
+    function deleteRemoteTeam(teamId) {
+      if (!db || isRemoteSyncing) return;
+      db.collection("ukufa_teams").doc(teamId).delete().catch(err => setDiag(err.message));
+    }
+
     function saveState(changedProject = null, broadcast = true) {
       purgeExpiredTrash();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       if (changedProject) pushRemoteProject(changedProject);
       if (broadcast && channel) {
-        channel.postMessage({ type: "STATE_SYNC", sourceDevice: getDeviceId(), projects: state.projects, users: state.users });
+        channel.postMessage({
+          type: "STATE_SYNC",
+          sourceDevice: getDeviceId(),
+          projects: state.projects,
+          users: state.users,
+          teams: state.teams
+        });
       }
     }
 
@@ -487,13 +541,14 @@
         exportedAt: new Date().toISOString(),
         storageKey: STORAGE_KEY,
         users: state.users,
+        teams: state.teams,
         projects: state.projects
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `UKUFA_Yedek_${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `UKUFA_Grup_Yedek_${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
       showToast("JSON yedeği indirildi.");
@@ -511,6 +566,11 @@
         try {
           const parsed = JSON.parse(String(reader.result || "{}"));
           const next = normalizeState(parsed);
+
+          const teamMap = new Map(state.teams.map(t => [t.id, t]));
+          for (const t of next.teams) teamMap.set(t.id, t);
+          state.teams = Array.from(teamMap.values());
+
           const projMap = new Map(state.projects.map(p => [p.id, p]));
           for (const p of next.projects) {
             const cur = projMap.get(p.id);
@@ -521,12 +581,11 @@
           state.projects = Array.from(projMap.values());
 
           const userMap = new Map(state.users.map(u => [u.username, u]));
-          for (const u of next.users) {
-            if (u.username) userMap.set(u.username, u);
-          }
+          for (const u of next.users) if (u.username) userMap.set(u.username, u);
           state.users = Array.from(userMap.values());
 
           saveState(null, true);
+          state.teams.forEach(t => pushRemoteTeam(t));
           state.projects.forEach(p => pushRemoteProject(p));
           state.users.forEach(u => pushRemoteUser(u));
           refreshActiveViews("Yedek geri yüklendi ve sunucuya gönderildi.");
@@ -546,7 +605,7 @@
       if (active === "detailView") {
         const p = currentProject();
         if (!p || !canAccessProject(p)) {
-          showDenied("Bu projenin ekip yetkisi kaldırıldı veya proje silindi.");
+          showDenied("Bu grubun yetkisi kaldırıldı veya proje silindi.");
           return;
         }
         renderDetail();
@@ -567,11 +626,7 @@
         const inc = ch.doc.data();
         const cur = map.get(id);
         if (!cur || (inc.rev || 0) >= (cur.rev || 0) || (inc.updatedAt || 0) >= (cur.updatedAt || 0)) {
-          map.set(id, {
-            ...inc,
-            id,
-            teamMembers: Array.from(new Set([inc.ownerUid, ...(inc.teamMembers || [])].filter(Boolean)))
-          });
+          map.set(id, { ...inc, id });
           updated = true;
         }
       }
@@ -587,11 +642,12 @@
       channel.onmessage = (ev) => {
         if (ev.data?.type === "STATE_SYNC" && ev.data.sourceDevice !== getDeviceId()) {
           if (Array.isArray(ev.data.users)) state.users = ev.data.users;
+          if (Array.isArray(ev.data.teams)) state.teams = ev.data.teams;
           if (Array.isArray(ev.data.projects)) {
             state.projects = ev.data.projects;
             purgeExpiredTrash();
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-            refreshActiveViews("Ekip dosyası eş zamanlı güncellendi.");
+            refreshActiveViews("Grup dosyaları eş zamanlı güncellendi.");
           }
         }
       };
@@ -601,8 +657,9 @@
       if (ev.key === STORAGE_KEY && ev.newValue) {
         const next = normalizeState(JSON.parse(ev.newValue));
         state.users = next.users;
+        state.teams = next.teams;
         state.projects = next.projects;
-        refreshActiveViews("Ekip dosyası eş zamanlı güncellendi.");
+        refreshActiveViews("Grup dosyaları eş zamanlı güncellendi.");
       }
     });
 
@@ -624,6 +681,31 @@
           }).catch(err => setDiag(err.message));
         }
 
+        db.collection("ukufa_teams").onSnapshot((snap) => {
+          isRemoteSyncing = true;
+          const isInitial = !teamsSnapshotInitialized;
+          teamsSnapshotInitialized = true;
+          if (isInitial && snap.empty && state.teams.length > 0) {
+            state.teams.forEach(t => pushRemoteTeam(t));
+          } else if (!snap.empty) {
+            state.teams = snap.docs.map(d => {
+              const data = d.data();
+              return {
+                id: data.id || d.id,
+                name: String(data.name || "İsimsiz Grup").trim(),
+                members: Array.from(new Set((data.members || []).map(m => String(m || "").trim()).filter(Boolean))),
+                updatedAt: data.updatedAt || Date.now()
+              };
+            });
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            refreshActiveViews(!isInitial ? "Ekip grupları güncellendi." : null);
+          }
+          isRemoteSyncing = false;
+        }, (err) => {
+          document.getElementById("modePill").textContent = "Senkron Hata / Yerel";
+          setDiag("Firestore Grup Hatası: " + err.message);
+        });
+
         db.collection("ukufa_projects").onSnapshot((snap) => {
           isRemoteSyncing = true;
           const isInitial = !projectsSnapshotInitialized;
@@ -633,7 +715,7 @@
           if (isInitial && snap.empty && state.projects.length > 0) {
             state.projects.forEach(p => pushRemoteProject(p));
           } else {
-            mergeProjectsFromSnapshot(snap.docChanges(), isInitial, "Bulut ekip dosyası senkronize edildi.");
+            mergeProjectsFromSnapshot(snap.docChanges(), isInitial, "Bulut grup dosyası senkronize edildi.");
           }
           isRemoteSyncing = false;
         }, (err) => {
@@ -701,7 +783,8 @@
       if (!state.session || !p || p.deletedAt) return false;
       if (state.session.role === "admin") return true;
       const u = state.session.username;
-      return p.ownerUid === u || (Array.isArray(p.teamMembers) && p.teamMembers.includes(u));
+      const team = getTeamById(p.teamId);
+      return Boolean(team && Array.isArray(team.members) && team.members.includes(u));
     }
 
     function showDenied(reason) {
@@ -758,48 +841,65 @@
       return state.projects.filter(p => !p.deletedAt && canAccessProject(p));
     }
 
+    function renderGroupFilter() {
+      const sel = document.getElementById("groupFilter");
+      const prev = sel.value;
+      const groups = state.session?.role === "admin"
+        ? state.teams
+        : getUserTeams(state.session?.username);
+      sel.innerHTML = `<option value="">Tüm Gruplarım</option>` + groups.map(t =>
+        `<option value="${t.id}" ${t.id === prev ? "selected" : ""}>${t.name}</option>`
+      ).join("");
+    }
+
     function renderProjects() {
+      renderGroupFilter();
       const q = (document.getElementById("projectSearch").value || "").toLowerCase();
+      const selectedGroup = document.getElementById("groupFilter").value;
       const isAdmin = state.session?.role === "admin";
+      const myGroups = getUserTeams(state.session?.username).map(t => t.name);
       document.getElementById("scopeNote").textContent = isAdmin
-        ? "Yönetici Görünümü: Tüm projeler ve ekip dosyaları"
-        : "Ekip Görünümü: Sahibi olduğunuz veya ekip üyesi olduğunuz dosyalar";
-      const list = visibleProjects().filter(p => (p.name + p.code + (p.teamMembers || []).join(" ")).toLowerCase().includes(q));
-      document.getElementById("projectsList").innerHTML = list.map(p => `
+        ? "Yönetici Görünümü: Tüm gruplar ve grup üyelerinin projeleri"
+        : `Grup Görünümü (${myGroups.join(", ") || "Grup yok"}): Gruptaki herkesin projeleri ortak görünür`;
+      const list = visibleProjects().filter(p => {
+        if (selectedGroup && p.teamId !== selectedGroup) return false;
+        const gName = getTeamById(p.teamId)?.name || "";
+        return (p.name + p.code + p.ownerUid + gName).toLowerCase().includes(q);
+      });
+      document.getElementById("projectsList").innerHTML = list.map(p => {
+        const g = getTeamById(p.teamId);
+        return `
         <div class="panel">
           <div class="row" style="justify-content:space-between;">
             <strong>${p.code} — ${p.name}</strong>
-            <span class="pill" style="color:var(--navy-900);background:#e2e8f0;">Sahip: ${p.ownerUid}</span>
+            <span class="pill" style="color:var(--navy-900);background:#e2e8f0;">Grup: ${g?.name || "-"}</span>
           </div>
           <p style="color:var(--slate-500);font-size:.84rem;">
-            Direk: ${p.poles.length} | Ekip: ${(p.teamMembers || []).join(", ") || p.ownerUid} | v${p.rev || 1}
+            Ekleyen: <strong>${p.ownerUid}</strong> | Direk: ${p.poles.length} | v${p.rev || 1}
           </p>
           <div class="row">
             <button class="btn-navy" onclick="openProject('${p.id}')">Projeyi Aç →</button>
-            <button class="btn-outline" onclick="openTeamModal('${p.id}')">Ekip</button>
             <button class="btn-danger" onclick="deleteProject('${p.id}')">Sil (24s İptal)</button>
           </div>
-        </div>`).join("") || "<p>Erişilebilir proje yok.</p>";
+        </div>`;
+      }).join("") || "<p>Grubunuza ait erişilebilir proje yok.</p>";
     }
 
     function openNewProjectModal() {
+      const allowedGroups = state.session?.role === "admin"
+        ? state.teams
+        : getUserTeams(state.session?.username);
+      if (!allowedGroups.length) return showToast("Önce bir gruba dahil edilmelisiniz.");
       const num = String(state.projects.length + 1).padStart(4, "0");
-      const userOpts = state.users.filter(u => u.username !== state.session.username).map(u =>
-        `<label style="display:flex;align-items:center;gap:6px;text-transform:none;font-size:.85rem;">
-          <input type="checkbox" class="npTeamChk" value="${u.username}" style="width:auto;" /> ${u.username}
-        </label>`
-      ).join("");
+      const groupOpts = allowedGroups.map(t => `<option value="${t.id}">${t.name}</option>`).join("");
       document.getElementById("modalContent").innerHTML = `
-        <h3 style="margin-top:0;color:var(--navy-950);">Yeni Ekip Projesi</h3>
+        <h3 style="margin-top:0;color:var(--navy-950);">Yeni Grup Projesi</h3>
         <div class="grid-2">
           <div><label>Proje Kodu</label><input id="npCode" value="KD-${num}" /></div>
           <div><label>Proje Adı</label><input id="npName" /></div>
+          <div><label>Grup / Ekip</label><select id="npTeam">${groupOpts}</select></div>
           <div><label>Enlem</label><input id="npLat" value="38.4891" /></div>
           <div><label>Boylam</label><input id="npLng" value="43.3832" /></div>
-        </div>
-        <div style="margin-top:12px;">
-          <label>Dosyayı Görecek / Eşleyecek Ekip Üyeleri</label>
-          <div class="row">${userOpts || "<small style='color:var(--slate-500);'>Başka kullanıcı yok.</small>"}</div>
         </div>
         <div class="row" style="margin-top:14px;justify-content:flex-end;">
           <button class="btn-outline" onclick="closeModal()">İptal</button>
@@ -809,54 +909,20 @@
     }
 
     function createProject() {
-      const selected = Array.from(document.querySelectorAll(".npTeamChk:checked")).map(el => el.value);
+      const teamId = document.getElementById("npTeam").value;
       const proj = {
         id: "PRJ-" + Date.now(),
         code: document.getElementById("npCode").value.trim(),
         name: document.getElementById("npName").value.trim() || "İsimsiz Proje",
         ownerUid: state.session.username,
-        teamMembers: Array.from(new Set([state.session.username, ...selected])),
+        teamId,
         rev: 1, updatedAt: Date.now(), updatedBy: state.session.username,
         lat: parseFloat(document.getElementById("npLat").value) || null,
         lng: parseFloat(document.getElementById("npLng").value) || null,
         deletedAt: null, deletedBy: null, poles: []
       };
       state.projects.push(proj);
-      saveState(proj, true); closeModal(); renderProjects(); showToast("Ekip projesi oluşturuldu ve sunucuda eşlendi.");
-    }
-
-    function openTeamModal(projectId = null) {
-      const p = projectId ? state.projects.find(x => x.id === projectId) : currentProject();
-      if (!p || !canAccessProject(p)) return showDenied("Ekip ayarı yetkiniz yok.");
-      const members = new Set([p.ownerUid, ...(p.teamMembers || [])]);
-      const rows = state.users.map(u => {
-        const isOwner = u.username === p.ownerUid;
-        const checked = members.has(u.username) ? "checked" : "";
-        return `<label style="display:flex;align-items:center;gap:8px;text-transform:none;padding:6px 0;border-bottom:1px solid var(--slate-200);">
-          <input type="checkbox" class="tmChk" value="${u.username}" ${checked} ${isOwner ? "disabled" : ""} style="width:auto;" />
-          <span><strong>${u.username}</strong> ${isOwner ? "(Sahip)" : `(${u.active === false ? "Pasif" : "Aktif"})`}</span>
-        </label>`;
-      }).join("");
-      document.getElementById("modalContent").innerHTML = `
-        <h3 style="margin-top:0;color:var(--navy-950);">Ekip Üyeleri — ${p.code}</h3>
-        <p style="font-size:.84rem;color:var(--slate-500);">Seçili kullanıcılar bu dosyayı aynı anda görür ve değişiklikler sunucuda eş zamanlı eşleşir.</p>
-        <div>${rows}</div>
-        <div class="row" style="margin-top:14px;justify-content:flex-end;">
-          <button class="btn-outline" onclick="closeModal()">İptal</button>
-          <button class="btn-teal" onclick="saveTeam('${p.id}')">Ekibi Kaydet ve Eşle</button>
-        </div>`;
-      document.getElementById("modalBackdrop").classList.remove("hidden");
-    }
-
-    function saveTeam(projectId) {
-      const p = state.projects.find(x => x.id === projectId);
-      if (!p) return;
-      const checked = Array.from(document.querySelectorAll(".tmChk:checked")).map(el => el.value);
-      p.teamMembers = Array.from(new Set([p.ownerUid, ...checked]));
-      p.rev = (p.rev || 1) + 1;
-      p.updatedAt = Date.now();
-      p.updatedBy = state.session.username;
-      saveState(p, true); closeModal(); refreshActiveViews("Ekip listesi sunucuda güncellendi.");
+      saveState(proj, true); closeModal(); renderProjects(); showToast("Proje gruba eklendi ve eşlendi.");
     }
 
     function deleteProject(id) {
@@ -869,7 +935,7 @@
 
     function openProject(id) {
       const p = state.projects.find(x => x.id === id);
-      if (!canAccessProject(p)) return showDenied("Bu ekip dosyasına erişim yetkiniz yok.");
+      if (!canAccessProject(p)) return showDenied("Bu grup dosyasına erişim yetkiniz yok.");
       activeProjectId = id; showView("detailView");
     }
 
@@ -905,13 +971,14 @@
     function renderDetail() {
       const p = currentProject(); if (!p) return showView("projectsView");
       if (!canAccessProject(p)) return showDenied("Bu projeyi görüntüleme yetkiniz yok.");
+      const g = getTeamById(p.teamId);
       document.getElementById("detailTitle").textContent = `${p.code} — ${p.name}`;
       document.getElementById("detailTeamBar").innerHTML =
-        `<span class="pill" style="color:var(--navy-900);background:#e2e8f0;">Ekip: ${(p.teamMembers || [p.ownerUid]).join(", ")}</span>` +
-        `<span class="pill" style="color:var(--teal);background:#ccfbf1;">Revizyon v${p.rev || 1} (${p.updatedBy || p.ownerUid})</span>`;
+        `<span class="pill" style="color:var(--navy-900);background:#e2e8f0;">Grup: ${g?.name || "-"} (${(g?.members || []).join(", ")})</span>` +
+        `<span class="pill" style="color:var(--teal);background:#ccfbf1;">Ekleyen: ${p.ownerUid} | v${p.rev || 1}</span>`;
       document.getElementById("pdfMeta").textContent = `Proje: ${p.code} ${p.name} | Direk Adedi: ${p.poles.length}`;
       document.getElementById("pdfCoords").textContent = `GPS: ${p.lat ?? "-"}, ${p.lng ?? "-"}`;
-      document.getElementById("pdfOwner").textContent = `Sahip: ${p.ownerUid} | Ekip: ${(p.teamMembers || []).join(", ")}`;
+      document.getElementById("pdfOwner").textContent = `Grup: ${g?.name || "-"} | Ekleyen: ${p.ownerUid}`;
       document.getElementById("pdfSyncMeta").textContent = `Pafta: A3 Yatay (v${p.rev || 1})`;
       renderSketch(p); renderGpsTab(p);
     }
@@ -931,10 +998,13 @@
 
     function openEditProjectModal() {
       const p = currentProject();
+      const allowedGroups = state.session?.role === "admin" ? state.teams : getUserTeams(state.session?.username);
+      const groupOpts = allowedGroups.map(t => `<option value="${t.id}" ${t.id === p.teamId ? "selected" : ""}>${t.name}</option>`).join("");
       document.getElementById("modalContent").innerHTML = `
         <h3 style="margin-top:0;color:var(--navy-950);">Projeyi Düzenle</h3>
         <div class="grid-2">
           <div><label>Ad</label><input id="epName" value="${p.name}" /></div>
+          <div><label>Grup / Ekip</label><select id="epTeam">${groupOpts}</select></div>
           <div><label>Enlem</label><input id="epLat" value="${p.lat ?? ""}" /></div>
           <div><label>Boylam</label><input id="epLng" value="${p.lng ?? ""}" /></div>
         </div>
@@ -948,6 +1018,7 @@
     function saveProjectEdit() {
       const p = currentProject();
       p.name = document.getElementById("epName").value.trim() || p.name;
+      p.teamId = document.getElementById("epTeam").value || p.teamId;
       p.lat = parseFloat(document.getElementById("epLat").value) || null;
       p.lng = parseFloat(document.getElementById("epLng").value) || null;
       p.rev = (p.rev || 1) + 1; p.updatedAt = Date.now(); p.updatedBy = state.session.username;
@@ -973,10 +1044,10 @@
           <div><label>Watt</label><select id="fWatt">${opts(WATT_OPTIONS, ex?.watt)}</select></div>
           <div><label>İletken</label><select id="fCond">${opts(CONDUCTOR_TYPES, ex?.conductor)}</select></div>
           <div><label>Sayaç Adet</label><select id="fMeterCnt">${rng(0, 10, ex?.meterCount ?? 0)}</select></div>
-          <div><label>Sayaç mt</label><select id="fMeterMt">${rng(1, 100, ex?.meterMt ?? 10)}</select></div>
+          <div><label>Sayaç mt</label><select id="fMeterMt">${rng(0, 100, ex?.meterMt ?? 0)}</select></div>
           <div><label>Sayaç Kablo</label><select id="fMeterPh"><option ${ex?.meterPhase === "Monofaz" ? "selected" : ""}>Monofaz</option><option ${ex?.meterPhase === "Trifaz" ? "selected" : ""}>Trifaz</option></select></div>
           <div><label>Abone Adet</label><select id="fSubCnt">${rng(0, 10, ex?.subCount ?? 0)}</select></div>
-          <div><label>Abone mt</label><select id="fSubMt">${rng(1, 100, ex?.subMt ?? 10)}</select></div>
+          <div><label>Abone mt</label><select id="fSubMt">${rng(0, 100, ex?.subMt ?? 0)}</select></div>
           <div><label>Abone Kablo</label><select id="fSubPh"><option ${ex?.subPhase === "Monofaz" ? "selected" : ""}>Monofaz</option><option ${ex?.subPhase === "Trifaz" ? "selected" : ""}>Trifaz</option></select></div>
         </div>
         <div class="row" style="margin-top:14px;justify-content:space-between;">
@@ -1077,6 +1148,7 @@
       const { jsPDF } = window.jspdf;
       const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a3" });
       const pageW = 420, pageH = 297, margin = 10;
+      const g = getTeamById(p.teamId);
 
       doc.setDrawColor(11, 37, 69);
       doc.setLineWidth(0.8);
@@ -1089,7 +1161,7 @@
       doc.setFontSize(12);
       doc.text(asciiSafe(`A.KADIR DUMAN - SEBEKE DIREK & CATAL KROKISI  |  ${p.code} - ${p.name}`), margin + 5, margin + 9);
       doc.setFontSize(9);
-      doc.text(asciiSafe(`GPS: ${p.lat ?? "-"}, ${p.lng ?? "-"}  |  Ekip: ${(p.teamMembers || [p.ownerUid]).join(", ")}`), pageW - margin - 5, margin + 9, { align: "right" });
+      doc.text(asciiSafe(`GPS: ${p.lat ?? "-"}, ${p.lng ?? "-"}  |  Grup: ${g?.name || "-"}`), pageW - margin - 5, margin + 9, { align: "right" });
 
       const poles = p.poles || [];
       const { coords, maxX, maxY } = computeLayout(poles);
@@ -1187,6 +1259,79 @@
       showView("adminView");
     }
 
+    function renderTeamPicker(selectedMembers = []) {
+      const set = new Set(selectedMembers);
+      document.getElementById("teamMembersPicker").innerHTML = state.users.map(u => `
+        <label style="display:flex;align-items:center;gap:6px;text-transform:none;font-size:.86rem;background:#f8fafc;border:1px solid #cbd5e1;padding:6px 10px;border-radius:4px;">
+          <input type="checkbox" class="grpMemberChk" value="${u.username}" ${set.has(u.username) ? "checked" : ""} style="width:auto;" />
+          <span>${u.username} (${u.role === "admin" ? "Yönetici" : "Kullanıcı"})</span>
+        </label>
+      `).join("");
+    }
+
+    function loadTeamIntoForm() {
+      const id = document.getElementById("editTeamSelect").value;
+      const g = state.teams.find(t => t.id === id);
+      if (!g) {
+        document.getElementById("newTeamName").value = "";
+        renderTeamPicker([]);
+        return;
+      }
+      document.getElementById("newTeamName").value = g.name;
+      renderTeamPicker(g.members || []);
+    }
+
+    function resetTeamForm() {
+      document.getElementById("editTeamSelect").value = "";
+      document.getElementById("newTeamName").value = "";
+      renderTeamPicker([]);
+    }
+
+    function saveTeamGroup() {
+      const name = document.getElementById("newTeamName").value.trim();
+      const members = Array.from(document.querySelectorAll(".grpMemberChk:checked")).map(el => el.value);
+      if (!name) return showToast("Grup adı girin.");
+      if (!members.length) return showToast("En az bir üye seçin.");
+
+      const existingId = document.getElementById("editTeamSelect").value;
+      const team = existingId
+        ? { id: existingId, name, members: Array.from(new Set(members)), updatedAt: Date.now() }
+        : { id: "GRP-" + Date.now(), name, members: Array.from(new Set(members)), updatedAt: Date.now() };
+
+      const idx = state.teams.findIndex(t => t.id === team.id);
+      if (idx >= 0) state.teams[idx] = team;
+      else state.teams.push(team);
+
+      saveState(null, true);
+      pushRemoteTeam(team);
+      renderAdmin();
+      document.getElementById("editTeamSelect").value = team.id;
+      showToast(`"${team.name}" grubu kaydedildi ve eşlendi.`);
+    }
+
+    function deleteTeamGroup(teamId) {
+      if (state.teams.length <= 1) return showToast("En az bir grup kalmalıdır.");
+      if (!confirm("Bu grubu silmek istiyor musunuz? Projeler ilk gruba aktarılır.")) return;
+      state.teams = state.teams.filter(t => t.id !== teamId);
+      const fallbackId = state.teams[0].id;
+      const changed = [];
+      state.projects.forEach(p => {
+        if (p.teamId === teamId) {
+          p.teamId = fallbackId;
+          p.rev = (p.rev || 1) + 1;
+          p.updatedAt = Date.now();
+          p.updatedBy = state.session.username;
+          changed.push(p);
+        }
+      });
+      saveState(changed[0] || null, true);
+      changed.slice(1).forEach(p => pushRemoteProject(p));
+      deleteRemoteTeam(teamId);
+      resetTeamForm();
+      renderAdmin();
+      showToast("Grup silindi.");
+    }
+
     function addUser() {
       const username = document.getElementById("newUserName").value.trim();
       const pass = document.getElementById("newUserPass").value.trim();
@@ -1207,7 +1352,7 @@
       saveState(null, true);
       pushRemoteUser(rec);
       renderAdmin();
-      showToast(`${username} (${rec.role === "admin" ? "Yönetici" : "Kullanıcı"}) kaydedildi ve sunucuda eşlendi.`);
+      showToast(`${username} kaydedildi ve sunucuda eşlendi.`);
     }
 
     function toggleUserActive(username) {
@@ -1226,24 +1371,20 @@
       if (!confirm(`${username} kullanıcısını kalıcı olarak silmek istiyor musunuz?`)) return;
 
       state.users = state.users.filter(u => u.username !== username);
-      const now = Date.now();
-      const changedProjects = [];
-
-      state.projects.forEach(p => {
-        if (Array.isArray(p.teamMembers) && p.teamMembers.includes(username)) {
-          p.teamMembers = p.teamMembers.filter(m => m !== username);
-          p.rev = (p.rev || 1) + 1;
-          p.updatedAt = now;
-          p.updatedBy = state.session.username;
-          changedProjects.push(p);
+      const changedTeams = [];
+      state.teams.forEach(t => {
+        if (Array.isArray(t.members) && t.members.includes(username)) {
+          t.members = t.members.filter(m => m !== username);
+          t.updatedAt = Date.now();
+          changedTeams.push(t);
         }
       });
 
       const loggedOutSelf = state.session.username === username;
       if (loggedOutSelf) state.session = null;
 
-      saveState(changedProjects[0] || null, true);
-      changedProjects.slice(1).forEach(p => pushRemoteProject(p));
+      saveState(null, true);
+      changedTeams.forEach(t => pushRemoteTeam(t));
       deleteRemoteUser(username);
 
       if (loggedOutSelf) {
@@ -1251,15 +1392,36 @@
         return;
       }
       renderAdmin();
-      showToast(`${username} silindi ve sunucuda güncellendi.`);
+      showToast(`${username} silindi ve gruplardan çıkarıldı.`);
     }
 
     function renderAdmin() {
       purgeExpiredTrash();
+      const sel = document.getElementById("editTeamSelect");
+      const curSel = sel.value;
+      sel.innerHTML = `<option value="">+ Yeni Grup Oluştur</option>` + state.teams.map(t =>
+        `<option value="${t.id}" ${t.id === curSel ? "selected" : ""}>${t.name}</option>`
+      ).join("");
+      const activeTeam = state.teams.find(t => t.id === curSel);
+      renderTeamPicker(activeTeam?.members || []);
+
+      document.getElementById("teamsList").innerHTML = state.teams.map(t => `
+        <div class="row" style="justify-content:space-between;border-bottom:1px solid var(--slate-200);padding:8px 0;">
+          <span>
+            <strong>${t.name}</strong> — Üyeler: <code>${(t.members || []).join(", ") || "Yok"}</code>
+          </span>
+          <div class="row">
+            <button class="btn-outline" onclick="document.getElementById('editTeamSelect').value='${t.id}';loadTeamIntoForm();">Düzenle</button>
+            ${state.teams.length > 1 ? `<button class="btn-danger" onclick="deleteTeamGroup('${t.id}')">Sil</button>` : ""}
+          </div>
+        </div>
+      `).join("");
+
       document.getElementById("usersTable").innerHTML = state.users.map(u => {
         const isActive = u.active !== false;
         const isRootAdmin = u.username === "admin";
         const roleLabel = u.role === "admin" ? "Yönetici" : "Kullanıcı";
+        const groups = getUserTeams(u.username).map(t => t.name).join(", ") || "Grup yok";
         const actions = !isRootAdmin
           ? `<div class="row">
                <button class="btn-outline" onclick="toggleUserActive('${u.username}')">${isActive ? "Pasifleştir" : "Aktifleştir"}</button>
@@ -1270,11 +1432,13 @@
           <span>
             <strong>${u.username}</strong> (${roleLabel}) —
             <strong style="color:${isActive ? "var(--teal)" : "var(--danger)"};">${isActive ? "AKTİF" : "PASİF"}</strong> —
+            Gruplar: <strong>${groups}</strong> —
             Cihaz: <code>${u.approvedDevice || "Yok"}</code>
           </span>
           ${actions}
         </div>`;
       }).join("");
+
       const now = Date.now(), trashed = state.projects.filter(p => p.deletedAt);
       document.getElementById("trashList").innerHTML = trashed.map(p => {
         const rem = Math.max(0, (APP_CONFIG.trashRetentionMs - (now - p.deletedAt)) / 3600000).toFixed(1);

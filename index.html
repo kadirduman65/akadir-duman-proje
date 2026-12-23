@@ -206,6 +206,9 @@
           </div>
           <div class="row">
             <input id="projectSearch" placeholder="Kod veya hat adı ara..." oninput="renderProjects()" style="width:220px;" />
+            <button class="btn-outline" onclick="exportBackupJson()">Yedek İndir</button>
+            <button class="btn-outline" onclick="triggerRestoreJson()">Yedek Yükle</button>
+            <input type="file" id="backupFileInput" accept="application/json,.json" class="hidden" onchange="handleRestoreFile(event)" />
             <button class="btn-teal" onclick="openNewProjectModal()">+ Yeni Proje</button>
           </div>
         </div>
@@ -281,7 +284,11 @@
       <div class="panel">
         <div class="row" style="justify-content:space-between;">
           <h2 style="margin:0;color:var(--navy-950);">Yönetici Paneli — Kullanıcı Aktivasyonu</h2>
-          <button class="btn-outline" onclick="showView('projectsView')">Projelerime Dön</button>
+          <div class="row">
+            <button class="btn-outline" onclick="exportBackupJson()">Yedek İndir</button>
+            <button class="btn-outline" onclick="triggerRestoreJson()">Yedek Yükle</button>
+            <button class="btn-outline" onclick="showView('projectsView')">Projelerime Dön</button>
+          </div>
         </div>
         <div class="grid-3" style="margin:14px 0;">
           <div><label>Kullanıcı Adı</label><input id="newUserName" placeholder="ekip1" /></div>
@@ -343,6 +350,7 @@
     ];
     const WATT_OPTIONS = ["70W", "100W", "150W", "250W", "400W"];
     const STORAGE_KEY = "akd_pro_ukufaprojects_v1";
+    const LEGACY_STORAGE_KEYS = ["akd_pro_v8", "akd_pro_v7", "akd_pro_v6", "akd_pro_v5"];
     const CHANNEL_NAME = "akd_team_sync_ukufaprojects_v1";
     const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(CHANNEL_NAME) : null;
 
@@ -410,7 +418,21 @@
       return s;
     }
 
-    let state = normalizeState(JSON.parse(localStorage.getItem(STORAGE_KEY) || "null"));
+    function loadInitialState() {
+      const currentRaw = localStorage.getItem(STORAGE_KEY);
+      if (currentRaw) return normalizeState(JSON.parse(currentRaw));
+      for (const k of LEGACY_STORAGE_KEYS) {
+        const legacyRaw = localStorage.getItem(k);
+        if (legacyRaw) {
+          const migrated = normalizeState(JSON.parse(legacyRaw));
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+          return migrated;
+        }
+      }
+      return defaultState();
+    }
+
+    let state = loadInitialState();
     let activeProjectId = null;
 
     function setDiag(msg) {
@@ -450,6 +472,63 @@
       if (broadcast && channel) {
         channel.postMessage({ type: "STATE_SYNC", sourceDevice: getDeviceId(), projects: state.projects, users: state.users });
       }
+    }
+
+    function exportBackupJson() {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        storageKey: STORAGE_KEY,
+        users: state.users,
+        projects: state.projects
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `UKUFA_Yedek_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("JSON yedeği indirildi.");
+    }
+
+    function triggerRestoreJson() {
+      document.getElementById("backupFileInput").click();
+    }
+
+    function handleRestoreFile(ev) {
+      const file = ev.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || "{}"));
+          const next = normalizeState(parsed);
+          const projMap = new Map(state.projects.map(p => [p.id, p]));
+          for (const p of next.projects) {
+            const cur = projMap.get(p.id);
+            if (!cur || (p.rev || 0) >= (cur.rev || 0) || (p.updatedAt || 0) >= (cur.updatedAt || 0)) {
+              projMap.set(p.id, { ...p, rev: (p.rev || 1) + 1, updatedAt: Date.now(), updatedBy: state.session?.username || p.updatedBy || "admin" });
+            }
+          }
+          state.projects = Array.from(projMap.values());
+
+          const userMap = new Map(state.users.map(u => [u.username, u]));
+          for (const u of next.users) {
+            if (u.username) userMap.set(u.username, u);
+          }
+          state.users = Array.from(userMap.values());
+
+          saveState(null, true);
+          state.projects.forEach(p => pushRemoteProject(p));
+          state.users.forEach(u => pushRemoteUser(u));
+          refreshActiveViews("Yedek geri yüklendi ve sunucuya gönderildi.");
+        } catch (err) {
+          showToast("Geçersiz JSON yedek dosyası.");
+        } finally {
+          ev.target.value = "";
+        }
+      };
+      reader.readAsText(file);
     }
 
     function refreshActiveViews(notice = null) {

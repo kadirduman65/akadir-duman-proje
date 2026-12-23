@@ -295,6 +295,13 @@
           <div><label>Şifre</label><input id="newUserPass" placeholder="Güçlü şifre" /></div>
           <div><label>Onaylı Cihaz Kodu</label><input id="newUserDevice" placeholder="AKD-DEV-..." /></div>
           <div>
+            <label>Rol</label>
+            <select id="newUserRole">
+              <option value="user">Kullanıcı (Ekip)</option>
+              <option value="admin">Yönetici (Admin)</option>
+            </select>
+          </div>
+          <div>
             <label>Aktivasyon</label>
             <select id="newUserActive">
               <option value="true">Aktif (Girebilir)</option>
@@ -405,6 +412,7 @@
         ...u,
         username: String(u.username || "").trim(),
         pass: String(u.pass || "").trim(),
+        role: u.username === "admin" ? "admin" : (u.role === "admin" ? "admin" : "user"),
         approvedDevice: u.approvedDevice ? String(u.approvedDevice).trim() : null,
         active: u.active !== false
       }));
@@ -641,16 +649,18 @@
           if (!snap.empty) {
             const remoteUsers = snap.docs.map(d => {
               const data = d.data();
+              const username = String(data.username || d.id).trim();
               return {
                 ...data,
-                username: String(data.username || d.id).trim(),
+                username,
                 pass: String(data.pass || "").trim(),
+                role: username === "admin" ? "admin" : (data.role === "admin" ? "admin" : "user"),
                 approvedDevice: data.approvedDevice ? String(data.approvedDevice).trim() : null,
                 active: data.active !== false
               };
             });
-            const adminInRemote = remoteUsers.some(u => u.role === "admin");
-            const localAdmin = state.users.find(u => u.role === "admin");
+            const adminInRemote = remoteUsers.some(u => u.username === "admin");
+            const localAdmin = state.users.find(u => u.username === "admin");
             state.users = adminInRemote || !localAdmin ? remoteUsers : [localAdmin, ...remoteUsers];
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 
@@ -660,6 +670,9 @@
                 showDenied("Hesabınız sunucuda silindi veya pasifleştirildi.");
               } else if (cur.role !== "admin" && cur.approvedDevice !== getDeviceId()) {
                 showDenied("Cihaz onayınız sunucuda kaldırıldı.");
+              } else {
+                state.session.role = cur.role;
+                renderSession();
               }
             }
             if (!document.getElementById("adminView").classList.contains("hidden")) renderAdmin();
@@ -1178,21 +1191,28 @@
       const username = document.getElementById("newUserName").value.trim();
       const pass = document.getElementById("newUserPass").value.trim();
       const dev = document.getElementById("newUserDevice").value.trim() || null;
+      const role = document.getElementById("newUserRole")?.value === "admin" ? "admin" : "user";
       const active = document.getElementById("newUserActive").value === "true";
       if (!username || !pass) return showToast("Kullanıcı adı ve şifre girin.");
+      const rec = {
+        username,
+        pass,
+        role: username === "admin" ? "admin" : role,
+        active,
+        approvedDevice: dev
+      };
       const existing = state.users.find(u => u.username === username);
-      const rec = { username, pass, role: existing?.role === "admin" ? "admin" : "user", active, approvedDevice: dev };
       if (existing) Object.assign(existing, rec);
       else state.users.push(rec);
       saveState(null, true);
       pushRemoteUser(rec);
       renderAdmin();
-      showToast("Kullanıcı kaydedildi ve sunucuda eşlendi.");
+      showToast(`${username} (${rec.role === "admin" ? "Yönetici" : "Kullanıcı"}) kaydedildi ve sunucuda eşlendi.`);
     }
 
     function toggleUserActive(username) {
       const u = state.users.find(x => x.username === username);
-      if (!u || u.role === "admin") return;
+      if (!u || username === "admin") return;
       u.active = u.active === false ? true : false;
       saveState(null, true);
       pushRemoteUser(u);
@@ -1201,7 +1221,7 @@
     }
 
     function deleteUser(username) {
-      if (!username || username === "admin") return showToast("Admin hesabı silinemez.");
+      if (!username || username === "admin") return showToast("Ana admin hesabı silinemez.");
       if (state.session?.role !== "admin") return showDenied("Kullanıcı silme yetkiniz yok.");
       if (!confirm(`${username} kullanıcısını kalıcı olarak silmek istiyor musunuz?`)) return;
 
@@ -1238,7 +1258,9 @@
       purgeExpiredTrash();
       document.getElementById("usersTable").innerHTML = state.users.map(u => {
         const isActive = u.active !== false;
-        const actions = u.role !== "admin"
+        const isRootAdmin = u.username === "admin";
+        const roleLabel = u.role === "admin" ? "Yönetici" : "Kullanıcı";
+        const actions = !isRootAdmin
           ? `<div class="row">
                <button class="btn-outline" onclick="toggleUserActive('${u.username}')">${isActive ? "Pasifleştir" : "Aktifleştir"}</button>
                <button class="btn-danger" onclick="deleteUser('${u.username}')">Sil</button>
@@ -1246,7 +1268,7 @@
           : "";
         return `<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--slate-200);padding:8px 0;">
           <span>
-            <strong>${u.username}</strong> (${u.role}) —
+            <strong>${u.username}</strong> (${roleLabel}) —
             <strong style="color:${isActive ? "var(--teal)" : "var(--danger)"};">${isActive ? "AKTİF" : "PASİF"}</strong> —
             Cihaz: <code>${u.approvedDevice || "Yok"}</code>
           </span>

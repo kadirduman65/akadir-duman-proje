@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>A.Kadir Duman — Şebeke Proje Yönetimi</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <style>
+    :root {
+      --bg: #f1f5f9; --card: #ffffff; --ink: #0f172a; --muted: #64748b;
+      --primary: #0f4c81; --primary-dark: #093256; --accent: #0d9488;
+      --danger: #dc2626; --border: #cbd5e1;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); }
+    .topbar { background: var(--primary); color: #fff; padding: 12px 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.05rem; }
+    .badge { background: rgba(255,255,255,.18); padding: 4px 10px; border-radius: 999px; font-size: .8rem; font-weight: 600; }
+    .container { max-width: 1180px; margin: 20px auto; padding: 0 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+    label { display: block; font-size: .82rem; font-weight: 600; color: #334155; margin-bottom: 4px; }
+    input, select { width: 100%; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: .92rem; background: #fff; }
+    button { border: 0; border-radius: 8px; padding: 9px 14px; font-weight: 600; cursor: pointer; font-size: .9rem; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-accent { background: var(--accent); color: #fff; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-ghost { background: #e2e8f0; color: var(--ink); }
+    .hidden { display: none !important; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+    .tab.active { background: var(--primary-dark); color: #fff; }
+    .a4-sheet { width: 100%; max-width: 794px; min-height: 1123px; margin: 0 auto; background: #fff; border: 1px solid #94a3b8; padding: 24px; }
+    .a4-header { display: flex; justify-content: space-between; border-bottom: 2px solid var(--primary); padding-bottom: 10px; margin-bottom: 14px; }
+    .pole-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 14px; }
+    .pole-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: .82rem; background: #f8fafc; }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.55); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+    .modal { background: #fff; border-radius: 12px; width: 100%; max-width: 680px; max-height: 90vh; overflow: auto; padding: 20px; }
+    .toast { position: fixed; bottom: 18px; right: 18px; background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 8px; z-index: 90; font-size: .9rem; }
+    @media print { .no-print { display: none !important; } body { background: #fff; } .a4-sheet { border: 0; padding: 0; max-width: none; } }
+  </style>
+</head>
+<body>
+  <header class="topbar no-print">
+    <div class="brand">
+      <span class="badge">AKD</span>
+      <span>A.Kadir Duman</span>
+      <span class="badge" id="syncBadge">Yerel Mod</span>
+    </div>
+    <div class="row" id="sessionBar"></div>
+  </header>
+
+  <main class="container">
+    <section class="card" id="loginView" style="max-width:440px;margin:48px auto;">
+      <h2 style="margin-top:0;">Giriş Yap</h2>
+      <p style="color:var(--muted);font-size:.9rem;">Cihaz Kodunuz: <strong id="deviceCodeText"></strong></p>
+      <div style="margin-bottom:10px;"><label>Kullanıcı Adı</label><input id="loginUser" value="admin" /></div>
+      <div style="margin-bottom:14px;"><label>Şifre</label><input id="loginPass" type="password" value="1234" /></div>
+      <button class="btn-primary" style="width:100%;" onclick="handleLogin()">Giriş</button>
+    </section>
+
+    <section id="projectsView" class="hidden">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <div>
+            <h2 style="margin:0;">Projelerim</h2>
+            <small id="scopeNote" style="color:var(--muted);"></small>
+          </div>
+          <div class="row">
+            <input id="projectSearch" placeholder="Proje ara..." oninput="renderProjects()" style="width:200px;" />
+            <button class="btn-accent" onclick="openNewProjectModal()">+ Yeni Proje</button>
+          </div>
+        </div>
+      </div>
+      <div id="projectsList" class="grid-2"></div>
+    </section>
+
+    <section id="detailView" class="hidden">
+      <div class="card no-print">
+        <div class="row" style="justify-content:space-between;">
+          <div class="row">
+            <button class="btn-ghost" onclick="showView('projectsView')">← Projeler</button>
+            <h2 id="detailTitle" style="margin:0;"></h2>
+          </div>
+          <div class="row">
+            <button class="btn-ghost" onclick="openEditProjectModal()">Düzenle</button>
+            <button class="btn-accent" onclick="openPoleModal()">Direk Ekle</button>
+            <button class="btn-primary" onclick="goToProjectMaps()">Konuma Git</button>
+            <button class="btn-primary" onclick="exportPdf()">PDF Aktar</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabs no-print">
+        <button class="btn-ghost tab active" id="tabSketchBtn" onclick="switchDetailTab('sketch')">Şebeke Krokisi (A4)</button>
+        <button class="btn-ghost tab" id="tabGpsBtn" onclick="switchDetailTab('gps')">Proje Konumu (GPS)</button>
+      </div>
+
+      <div id="sketchTab">
+        <div class="a4-sheet" id="a4-document">
+          <div class="a4-header">
+            <div>
+              <div style="font-size:1.25rem;font-weight:800;color:var(--primary);">A.Kadir Duman</div>
+              <div id="pdfMeta" style="font-size:.85rem;color:var(--muted);"></div>
+            </div>
+            <div id="pdfCoords" style="font-size:.82rem;text-align:right;color:#334155;"></div>
+          </div>
+          <svg id="krokiSvg" viewBox="0 0 740 320" style="width:100%;height:auto;border:1px solid #e2e8f0;border-radius:8px;background:#fafcff;"></svg>
+          <div class="pole-cards" id="poleCards"></div>
+        </div>
+      </div>
+
+      <div id="gpsTab" class="card hidden"><div id="gpsRows"></div></div>
+    </section>
+
+    <section id="adminView" class="hidden">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <h2 style="margin:0;">Yönetici Paneli</h2>
+          <button class="btn-ghost" onclick="showView('projectsView')">Projelerime Dön</button>
+        </div>
+        <div class="grid-3" style="margin:12px 0;">
+          <div><label>Kullanıcı Adı</label><input id="newUserName" placeholder="ekip1" /></div>
+          <div><label>Şifre</label><input id="newUserPass" placeholder="1234" /></div>
+          <div><label>Cihaz Kodu (opsiyonel)</label><input id="newUserDevice" placeholder="AKD-DEV-..." /></div>
+        </div>
+        <button class="btn-accent" onclick="addUser()">Kullanıcı Ekle / Onayla</button>
+        <div id="usersTable" style="margin-top:14px;"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Silinen Projeler (24 Saat İçinde İptal Edilebilir)</h3>
+        <div id="trashList"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal-backdrop hidden" id="modalBackdrop"><div class="modal" id="modalContent"></div></div>
+  <div class="toast hidden" id="toast"></div>
+
+  <script>
+    const APP_CONFIG = { trashRetentionMs: 24 * 60 * 60 * 1000 };
+    const POLE_TYPES = [
+      "G-10I (207 kg)", "G-12I (258 kg)", "G-K1 (326 kg)", "G-K2 (504 kg)",
+      'G-10I" (230 kg)', 'G-12I" (298 kg)', 'G-12I"+2mt (347 kg)', 'G-K1" (373 kg)',
+      'G-K2" (418 kg)', 'G-K3" (566 kg)', 'G-K4" (790 kg)', "G-N-12 (1/0) (496 kg)"
+    ];
+    const CONSOLE_TYPES = [
+      "G-n 60 (4,34 kg)", "G-n 80 (5,42 kg)", "G-t 60 (3,02 kg)", "G-t 80 (3,77 kg)",
+      "G-P 100 (23,56 kg)", "G-P 150 (31,1 kg)", "G-P 200 (38,64 kg)", "G-P 250 (46,56 kg)",
+      "G-P 300 (54,1 kg)", "G-ÇP 100 (52,97 kg)", "G-ÇP 150 (73 kg)", "G-ÇP 200 (93,03 kg)",
+      "G-ÇP 250 (113,06 kg)", "G-ÇP 300 (133,09 kg)", "G-P 200/150 (125,79 kg)",
+      "G-P 250/200 (82,95 kg)", "G-P 300/250 (86,99 kg)", "G-P 350/300 (100,79 kg)",
+      "G-P 400/350 (113,85 kg)", "G-ÇP 200/150 (125,79 kg)", "G-ÇP 250/200 (166,28 kg)",
+      "G-ÇP 300/250 (179,51 kg)", "G-ÇP 350/300 (206,37 kg)", "G-ÇP 400/350 (233,23 kg)"
+    ];
+    const CONDUCTOR_TYPES = ["2 X 16 + 25 mm²", "3 X 16 / 16 + 25 mm²", "3 X 25 / 16 + 35 mm²", "3*70"];
+    const WATT_OPTIONS = ["70W", "100W", "150W", "250W", "400W"];
+    const STORAGE_KEY = "akd_state_v1";
+
+    function getDeviceId() {
+      let id = localStorage.getItem("akd_device_id");
+      if (!id) { id = "AKD-DEV-" + Math.random().toString(36).substring(2, 8).toUpperCase(); localStorage.setItem("akd_device_id", id); }
+      return id;
+    }
+
+    function defaultState() {
+      const dev = getDeviceId();
+      return {
+        session: null,
+        users: [{ username: "admin", pass: "1234", role: "admin", approvedDevice: dev }],
+        projects: [{
+          id: "PRJ-1", code: "KD-0001", name: "Van Merkez Çatal Hat", ownerUid: "admin",
+          lat: 38.4891, lng: 43.3832, deletedAt: null, deletedBy: null,
+          poles: [
+            { id: "p1", no: 1, parentNo: null, tag: "767585", poleType: POLE_TYPES[2], consoleType: CONSOLE_TYPES[0], consoleCount: 2, armature: "Var", watt: "70W", meterCount: 1, meterMt: 15, meterPhase: "Monofaz", subCount: 2, subMt: 20, subPhase: "Trifaz", conductor: "2 X 16 + 25 mm²" },
+            { id: "p2", no: 2, parentNo: 1, tag: "767586", poleType: POLE_TYPES[0], consoleType: CONSOLE_TYPES[1], consoleCount: 1, armature: "Yok", watt: "", meterCount: 0, meterMt: 1, meterPhase: "Monofaz", subCount: 1, subMt: 10, subPhase: "Monofaz", conductor: "2 X 16 + 25 mm²" },
+            { id: "p3", no: 3, parentNo: 1, tag: "767587", poleType: POLE_TYPES[1], consoleType: CONSOLE_TYPES[2], consoleCount: 1, armature: "Var", watt: "150W", meterCount: 2, meterMt: 25, meterPhase: "Trifaz", subCount: 0, subMt: 1, subPhase: "Trifaz", conductor: "3*70" }
+          ]
+        }]
+      };
+    }
+
+    let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || defaultState();
+    let activeProjectId = null;
+
+    function purgeExpiredTrash() {
+      const now = Date.now();
+      state.projects = state.projects.filter(p => !p.deletedAt || (now - p.deletedAt) < APP_CONFIG.trashRetentionMs);
+    }
+    function saveState() { purgeExpiredTrash(); localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+    function showToast(msg) {
+      const t = document.getElementById("toast"); t.textContent = msg; t.classList.remove("hidden");
+      clearTimeout(window._tt); window._tt = setTimeout(() => t.classList.add("hidden"), 2600);
+    }
+
+    document.getElementById("deviceCodeText").textContent = getDeviceId();
+
+    function handleLogin() {
+      const u = document.getElementById("loginUser").value.trim();
+      const p = document.getElementById("loginPass").value;
+      const dev = getDeviceId();
+      const user = state.users.find(x => x.username === u && x.pass === p);
+      if (!user) return showToast("Kullanıcı adı veya şifre hatalı.");
+      if (user.approvedDevice && user.approvedDevice !== dev && user.role !== "admin") return showToast("Cihaz onaylı değil: " + dev);
+      state.session = { username: user.username, role: user.role };
+      saveState(); renderSession(); showView("projectsView");
+    }
+    function logout() { state.session = null; saveState(); renderSession(); showView("loginView"); }
+    function renderSession() {
+      const bar = document.getElementById("sessionBar");
+      if (!state.session) { bar.innerHTML = ""; return; }
+      const isAdmin = state.session.role === "admin";
+      bar.innerHTML = `<span class="badge">${state.session.username} (${isAdmin ? "Yönetici" : "Kullanıcı"})</span>
+        ${isAdmin ? '<button class="btn-ghost" onclick="openAdmin()">Yönetici Paneli</button>' : ""}
+        <button class="btn-danger" onclick="logout()">Çıkış</button>`;
+    }
+    function showView(id) {
+      ["loginView", "projectsView", "detailView", "adminView"].forEach(v => document.getElementById(v).classList.toggle("hidden", v !== id));
+      if (id === "projectsView") renderProjects();
+      if (id === "detailView") renderDetail();
+      if (id === "adminView") renderAdmin();
+    }
+    function visibleProjects() {
+      purgeExpiredTrash();
+      const active = state.projects.filter(p => !p.deletedAt);
+      if (!state.session) return [];
+      return state.session.role === "admin" ? active : active.filter(p => p.ownerUid === state.session.username);
+    }
+    function renderProjects() {
+      const q = (document.getElementById("projectSearch").value || "").toLowerCase();
+      const isAdmin = state.session?.role === "admin";
+      document.getElementById("scopeNote").textContent = isAdmin ? "Yönetici: Tüm projeler." : "Kullanıcı: Yalnızca size ait projeler.";
+      const list = visibleProjects().filter(p => (p.name + p.code).toLowerCase().includes(q));
+      document.getElementById("projectsList").innerHTML = list.map(p => `
+        <div class="card">
+          <div class="row" style="justify-content:space-between;"><strong>${p.code} — ${p.name}</strong><span class="badge" style="color:var(--ink);background:#e2e8f0;">${p.ownerUid}</span></div>
+          <p style="color:var(--muted);font-size:.85rem;">Direk: ${p.poles.length} | GPS: ${p.lat ?? "-"}, ${p.lng ?? "-"}</p>
+          <div class="row">
+            <button class="btn-primary" onclick="openProject('${p.id}')">Projeyi Aç →</button>
+            <button class="btn-danger" onclick="deleteProject('${p.id}')">Sil (24s İptal)</button>
+          </div>
+        </div>`).join("") || "<p>Proje yok.</p>";
+    }
+    function openNewProjectModal() {
+      const num = String(state.projects.length + 1).padStart(4, "0");
+      document.getElementById("modalContent").innerHTML = `
+        <h3 style="margin-top:0;">Yeni Proje</h3>
+        <div class="grid-2">
+          <div><label>Kod</label><input id="npCode" value="KD-${num}" /></div>
+          <div><label>Ad</label><input id="npName" /></div>
+          <div><label>Enlem</label><input id="npLat" value="38.4891" /></div>
+          <div><label>Boylam</label><input id="npLng" value="43.3832" /></div>
+        </div>
+        <div class="row" style="margin-top:14px;justify-content:flex-end;"><button class="btn-ghost" onclick="closeModal()">İptal</button><button class="btn-accent" onclick="createProject()">Kaydet</button></div>`;
+      document.getElementById("modalBackdrop").classList.remove("hidden");
+    }
+    function createProject() {
+      state.projects.push({
+        id: "PRJ-" + Date.now(), code: document.getElementById("npCode").value.trim(),
+        name: document.getElementById("npName").value.trim() || "İsimsiz Proje", ownerUid: state.session.username,
+        lat: parseFloat(document.getElementById("npLat").value) || null, lng: parseFloat(document.getElementById("npLng").value) || null,
+        deletedAt: null, deletedBy: null, poles: []
+      });
+      saveState(); closeModal(); renderProjects(); showToast("Proje oluşturuldu.");
+    }
+    function deleteProject(id) {
+      const p = state.projects.find(x => x.id === id);
+      if (!p) return; p.deletedAt = Date.now(); p.deletedBy = state.session.username;
+      saveState(); renderProjects(); showToast("24 saat içinde geri alınabilir şekilde silindi.");
+    }
+    function openProject(id) { activeProjectId = id; showView("detailView"); }
+    const currentProject = () => state.projects.find(p => p.id === activeProjectId);
+    function renderDetail() {
+      const p = currentProject(); if (!p) return showView("projectsView");
+      document.getElementById("detailTitle").textContent = `${p.code} — ${p.name}`;
+      document.getElementById("pdfMeta").textContent = `Proje: ${p.code} ${p.name} | Sahibi: ${p.ownerUid}`;
+      document.getElementById("pdfCoords").textContent = `GPS: ${p.lat ?? "-"}, ${p.lng ?? "-"}`;
+      renderSketch(p); renderGpsTab(p);
+    }
+    function switchDetailTab(tab) {
+      document.getElementById("sketchTab").classList.toggle("hidden", tab !== "sketch");
+      document.getElementById("gpsTab").classList.toggle("hidden", tab !== "gps");
+      document.getElementById("tabSketchBtn").classList.toggle("active", tab === "sketch");
+      document.getElementById("tabGpsBtn").classList.toggle("active", tab === "gps");
+    }
+    function goToProjectMaps() {
+      const p = currentProject();
+      if (!p?.lat || !p?.lng) return showToast("GPS yok.");
+      window.open(`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`, "_blank");
+    }
+    function openEditProjectModal() {
+      const p = currentProject();
+      document.getElementById("modalContent").innerHTML = `
+        <h3 style="margin-top:0;">Düzenle</h3>
+        <div class="grid-2">
+          <div><label>Ad</label><input id="epName" value="${p.name}" /></div>
+          <div><label>Enlem</label><input id="epLat" value="${p.lat ?? ""}" /></div>
+          <div><label>Boylam</label><input id="epLng" value="${p.lng ?? ""}" /></div>
+        </div>
+        <div class="row" style="margin-top:14px;justify-content:flex-end;"><button class="btn-ghost" onclick="closeModal()">İptal</button><button class="btn-primary" onclick="saveProjectEdit()">Güncelle</button></div>`;
+      document.getElementById("modalBackdrop").classList.remove("hidden");
+    }
+    function saveProjectEdit() {
+      const p = currentProject();
+      p.name = document.getElementById("epName").value.trim() || p.name;
+      p.lat = parseFloat(document.getElementById("epLat").value) || null;
+      p.lng = parseFloat(document.getElementById("epLng").value) || null;
+      saveState(); closeModal(); renderDetail(); showToast("Güncellendi.");
+    }
+    function openPoleModal(poleId = null) {
+      const p = currentProject(), ex = poleId ? p.poles.find(x => x.id === poleId) : null;
+      const nextNo = ex ? ex.no : (p.poles.reduce((m, x) => Math.max(m, x.no), 0) + 1);
+      const opts = (arr, sel) => arr.map(v => `<option ${v === sel ? "selected" : ""}>${v}</option>`).join("");
+      const rng = (min, max, sel) => Array.from({ length: max - min + 1 }, (_, i) => min + i).map(v => `<option value="${v}" ${v == sel ? "selected" : ""}>${v}</option>`).join("");
+      const parents = `<option value="">Ana Çıkış (Yok)</option>` + p.poles.filter(x => !ex || x.id !== ex.id).map(x => `<option value="${x.no}" ${ex?.parentNo == x.no ? "selected" : ""}>No ${x.no}</option>`).join("");
+      document.getElementById("modalContent").innerHTML = `
+        <h3 style="margin-top:0;">${ex ? "Direk Düzenle" : "Direk Ekle"}</h3>
+        <div class="grid-3">
+          <div><label>Çıkış Alınan Direk</label><select id="fParent">${parents}</select></div>
+          <div><label>No</label><input id="fNo" type="number" value="${nextNo}" /></div>
+          <div><label>Etiket</label><input id="fTag" value="${ex?.tag ?? ""}" /></div>
+          <div><label>Direk Tipi</label><select id="fPole">${opts(POLE_TYPES, ex?.poleType)}</select></div>
+          <div><label>Konsol Tipi</label><select id="fConsole">${opts(CONSOLE_TYPES, ex?.consoleType)}</select></div>
+          <div><label>Konsol Adet</label><select id="fConsoleCount">${rng(0, 6, ex?.consoleCount ?? 1)}</select></div>
+          <div><label>Armatür</label><select id="fArm"><option ${ex?.armature === "Var" ? "selected" : ""}>Var</option><option ${ex?.armature !== "Var" ? "selected" : ""}>Yok</option></select></div>
+          <div><label>Watt</label><select id="fWatt">${opts(WATT_OPTIONS, ex?.watt)}</select></div>
+          <div><label>İletken</label><select id="fCond">${opts(CONDUCTOR_TYPES, ex?.conductor)}</select></div>
+          <div><label>Sayaç Adet</label><select id="fMeterCnt">${rng(0, 10, ex?.meterCount ?? 0)}</select></div>
+          <div><label>Sayaç mt</label><select id="fMeterMt">${rng(1, 100, ex?.meterMt ?? 10)}</select></div>
+          <div><label>Sayaç Kablo</label><select id="fMeterPh"><option ${ex?.meterPhase === "Monofaz" ? "selected" : ""}>Monofaz</option><option ${ex?.meterPhase === "Trifaz" ? "selected" : ""}>Trifaz</option></select></div>
+          <div><label>Abone Adet</label><select id="fSubCnt">${rng(0, 10, ex?.subCount ?? 0)}</select></div>
+          <div><label>Abone mt</label><select id="fSubMt">${rng(1, 100, ex?.subMt ?? 10)}</select></div>
+          <div><label>Abone Kablo</label><select id="fSubPh"><option ${ex?.subPhase === "Monofaz" ? "selected" : ""}>Monofaz</option><option ${ex?.subPhase === "Trifaz" ? "selected" : ""}>Trifaz</option></select></div>
+        </div>
+        <div class="row" style="margin-top:14px;justify-content:space-between;">
+          ${ex ? `<button class="btn-danger" onclick="removePole('${ex.id}')">Sil</button>` : "<span></span>"}
+          <div class="row"><button class="btn-ghost" onclick="closeModal()">İptal</button><button class="btn-accent" onclick="savePole('${ex?.id || ""}')">Kaydet</button></div>
+        </div>`;
+      document.getElementById("modalBackdrop").classList.remove("hidden");
+    }
+    function savePole(id) {
+      const p = currentProject();
+      const data = {
+        id: id || ("p-" + Date.now()), no: parseInt(document.getElementById("fNo").value, 10) || 1,
+        parentNo: document.getElementById("fParent").value ? parseInt(document.getElementById("fParent").value, 10) : null,
+        tag: document.getElementById("fTag").value.trim(), poleType: document.getElementById("fPole").value,
+        consoleType: document.getElementById("fConsole").value, consoleCount: parseInt(document.getElementById("fConsoleCount").value, 10),
+        armature: document.getElementById("fArm").value, watt: document.getElementById("fWatt").value, conductor: document.getElementById("fCond").value,
+        meterCount: parseInt(document.getElementById("fMeterCnt").value, 10), meterMt: parseInt(document.getElementById("fMeterMt").value, 10), meterPhase: document.getElementById("fMeterPh").value,
+        subCount: parseInt(document.getElementById("fSubCnt").value, 10), subMt: parseInt(document.getElementById("fSubMt").value, 10), subPhase: document.getElementById("fSubPh").value
+      };
+      p.poles = id ? p.poles.map(x => x.id === id ? data : x) : [...p.poles, data];
+      saveState(); closeModal(); renderDetail(); showToast("Kaydedildi.");
+    }
+    function removePole(id) { const p = currentProject(); p.poles = p.poles.filter(x => x.id !== id); saveState(); closeModal(); renderDetail(); }
+    function renderSketch(p) {
+      const svg = document.getElementById("krokiSvg"), coords = {}, byP = {};
+      p.poles.forEach(pole => (byP[pole.parentNo ?? "root"] = byP[pole.parentNo ?? "root"] || []).push(pole));
+      p.poles.forEach((pole, i) => {
+        const sibIdx = (byP[pole.parentNo ?? "root"] || []).findIndex(s => s.id === pole.id);
+        coords[pole.no] = { x: Math.min(pole.parentNo ? 420 : (110 + i * 90), 650), y: Math.min(pole.parentNo ? (90 + sibIdx * 95) : 160, 270) };
+      });
+      const lines = p.poles.map(pole => {
+        if (!pole.parentNo || !coords[pole.parentNo]) return "";
+        const a = coords[pole.parentNo], b = coords[pole.no];
+        return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#0f4c81" stroke-width="3" />
+                <text x="${(a.x + b.x) / 2}" y="${(a.y + b.y) / 2 - 8}" font-size="11" text-anchor="middle">${pole.conductor}</text>`;
+      }).join("");
+      const nodes = p.poles.map(pole => {
+        const c = coords[pole.no];
+        return `<g style="cursor:pointer" onclick="openPoleModal('${pole.id}')"><circle cx="${c.x}" cy="${c.y}" r="18" fill="#0d9488" /><text x="${c.x}" y="${c.y + 4}" fill="#fff" font-size="11" font-weight="700" text-anchor="middle">No ${pole.no}</text></g>`;
+      }).join("");
+      svg.innerHTML = lines + nodes;
+      document.getElementById("poleCards").innerHTML = p.poles.map(pole => `
+        <div class="pole-card" onclick="openPoleModal('${pole.id}')" style="cursor:pointer;">
+          <strong>No ${pole.no}</strong> ${pole.parentNo ? `(Çıkış: No ${pole.parentNo})` : "(Ana)"}<br/>
+          Etiket: ${pole.tag || "-"} | ${pole.poleType}<br/>
+          Konsol: ${pole.consoleType} (${pole.consoleCount})<br/>
+          Armatür: ${pole.armature}${pole.armature === "Var" ? " / " + pole.watt : ""}<br/>
+          Sayaç: ${pole.meterCount} (${pole.meterMt}m, ${pole.meterPhase})<br/>
+          Abone: ${pole.subCount} (${pole.subMt}m, ${pole.subPhase})<br/>
+          İletken: ${pole.conductor}
+        </div>`).join("");
+    }
+    function renderGpsTab(p) { document.getElementById("gpsRows").innerHTML = `<p>GPS: <strong>${p.lat ?? "-"}, ${p.lng ?? "-"}</strong></p><button class="btn-accent" onclick="captureGps()">Konum Al</button>`; }
+    function captureGps() {
+      navigator.geolocation?.getCurrentPosition(pos => {
+        const p = currentProject(); p.lat = +pos.coords.latitude.toFixed(6); p.lng = +pos.coords.longitude.toFixed(6);
+        saveState(); renderDetail(); showToast("GPS güncellendi.");
+      }, () => showToast("Konum izni yok."));
+    }
+    function exportPdf() {
+      const p = currentProject(), el = document.getElementById("a4-document");
+      if (typeof html2pdf === "function") {
+        html2pdf().set({ margin: 6, filename: `${p.code}_A_Kadir_Duman.pdf`, image: { type: "jpeg", quality: 0.98 }, html2canvas: { scale: 2 }, jsPDF: { unit: "mm", format: "a4" } }).from(el).save().catch(() => window.print());
+      } else window.print();
+    }
+    function openAdmin() { if (state.session?.role === "admin") showView("adminView"); }
+    function addUser() {
+      const username = document.getElementById("newUserName").value.trim(), pass = document.getElementById("newUserPass").value.trim();
+      const dev = document.getElementById("newUserDevice").value.trim() || null;
+      if (!username || !pass) return showToast("Kullanıcı adı ve şifre girin.");
+      const rec = { username, pass, role: "user", approvedDevice: dev };
+      const idx = state.users.findIndex(u => u.username === username);
+      if (idx >= 0) state.users[idx] = rec; else state.users.push(rec);
+      saveState(); renderAdmin(); showToast("Kaydedildi.");
+    }
+    function renderAdmin() {
+      purgeExpiredTrash();
+      document.getElementById("usersTable").innerHTML = state.users.map(u => `<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--border);padding:8px 0;"><span><strong>${u.username}</strong> (${u.role}) — <code>${u.approvedDevice || "Serbest"}</code></span></div>`).join("");
+      const now = Date.now(), trashed = state.projects.filter(p => p.deletedAt);
+      document.getElementById("trashList").innerHTML = trashed.map(p => {
+        const rem = Math.max(0, (APP_CONFIG.trashRetentionMs - (now - p.deletedAt)) / 3600000).toFixed(1);
+        return `<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--border);padding:8px 0;">
+          <span><strong>${p.code} — ${p.name}</strong> (${rem} saat kaldı)</span>
+          <div class="row"><button class="btn-accent" onclick="restoreProject('${p.id}')">Silmeyi İptal Et</button><button class="btn-danger" onclick="purgeProject('${p.id}')">Kalıcı Sil</button></div>
+        </div>`;
+      }).join("") || "<p style='color:var(--muted);'>Silinmiş proje yok.</p>";
+    }
+    function restoreProject(id) { const p = state.projects.find(x => x.id === id); if (!p) return; p.deletedAt = null; p.deletedBy = null; saveState(); renderAdmin(); showToast("Geri yüklendi."); }
+    function purgeProject(id) { state.projects = state.projects.filter(x => x.id !== id); saveState(); renderAdmin(); showToast("Kalıcı silindi."); }
+    function closeModal() { document.getElementById("modalBackdrop").classList.add("hidden"); }
+
+    if (state.session) { renderSession(); showView("projectsView"); } else { showView("loginView"); }
+  </script>
+</body>
+</html>

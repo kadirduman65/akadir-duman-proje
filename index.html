@@ -391,6 +391,10 @@
     let teamsSnapshotInitialized = false;
     let projectsSnapshotInitialized = false;
 
+    function normMember(v) {
+      return String(v || "").trim().toLowerCase();
+    }
+
     function asciiSafe(str) {
       return String(str ?? "")
         .replace(/ğ/g, "g").replace(/Ğ/g, "G")
@@ -438,7 +442,7 @@
         ...u,
         username: String(u.username || "").trim(),
         pass: String(u.pass || "").trim(),
-        role: u.username === "admin" ? "admin" : (u.role === "admin" ? "admin" : "user"),
+        role: normMember(u.username) === "admin" ? "admin" : (u.role === "admin" ? "admin" : "user"),
         approvedDevice: u.approvedDevice ? String(u.approvedDevice).trim() : null,
         active: u.active !== false
       }));
@@ -452,7 +456,7 @@
       const defaultTeamId = s.teams[0].id;
       s.projects = (s.projects || []).map(p => ({
         ...p,
-        teamId: p.teamId && s.teams.some(t => t.id === p.teamId) ? p.teamId : defaultTeamId,
+        teamId: String(p.teamId || defaultTeamId).trim(),
         rev: p.rev || 1,
         updatedAt: p.updatedAt || Date.now(),
         updatedBy: p.updatedBy || p.ownerUid || "admin",
@@ -495,12 +499,16 @@
     }
 
     function getTeamById(teamId) {
-      return state.teams.find(t => t.id === teamId) || null;
+      const target = String(teamId || "").trim();
+      return state.teams.find(t => String(t.id || "").trim() === target) || null;
     }
 
     function getUserTeams(username) {
-      if (!username) return [];
-      return state.teams.filter(t => Array.isArray(t.members) && t.members.includes(username));
+      const target = normMember(username);
+      if (!target) return [];
+      return state.teams.filter(t =>
+        Array.isArray(t.members) && t.members.some(m => normMember(m) === target)
+      );
     }
 
     function pushRemoteProject(project) {
@@ -647,7 +655,7 @@
           if (map.has(id)) { map.delete(id); updated = true; }
           continue;
         }
-        const inc = normalizeState({ projects: [{ ...ch.doc.data(), id }] }).projects[0];
+        const inc = normalizeState({ projects: [{ ...ch.doc.data(), id }], teams: state.teams }).projects[0];
         const cur = map.get(id);
         if (!cur || (inc.rev || 0) >= (cur.rev || 0) || (inc.updatedAt || 0) >= (cur.updatedAt || 0)) {
           map.set(id, inc);
@@ -698,7 +706,7 @@
         db = firebase.firestore();
         document.getElementById("modePill").textContent = "ukufaprojects (Canlı)";
 
-        const seedAdmin = state.users.find(u => u.username === "admin");
+        const seedAdmin = state.users.find(u => normMember(u.username) === "admin");
         if (seedAdmin) {
           db.collection("ukufa_users").doc("admin").get().then(doc => {
             if (!doc.exists) pushRemoteUser(seedAdmin);
@@ -725,7 +733,9 @@
             const map = new Map(remoteTeams.map(t => [t.id, t]));
             for (const loc of state.teams) {
               const rem = map.get(loc.id);
-              if (rem && (loc.updatedAt || 0) > (rem.updatedAt || 0) + 2000) {
+              if (!rem) {
+                map.set(loc.id, loc);
+              } else if ((loc.updatedAt || 0) > (rem.updatedAt || 0) + 2000) {
                 map.set(loc.id, loc);
               }
             }
@@ -769,18 +779,18 @@
                 ...data,
                 username,
                 pass: String(data.pass || "").trim(),
-                role: username === "admin" ? "admin" : (data.role === "admin" ? "admin" : "user"),
+                role: normMember(username) === "admin" ? "admin" : (data.role === "admin" ? "admin" : "user"),
                 approvedDevice: data.approvedDevice ? String(data.approvedDevice).trim() : null,
                 active: data.active !== false
               };
             });
-            const adminInRemote = remoteUsers.some(u => u.username === "admin");
-            const localAdmin = state.users.find(u => u.username === "admin");
+            const adminInRemote = remoteUsers.some(u => normMember(u.username) === "admin");
+            const localAdmin = state.users.find(u => normMember(u.username) === "admin");
             state.users = adminInRemote || !localAdmin ? remoteUsers : [localAdmin, ...remoteUsers];
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 
             if (state.session) {
-              const cur = state.users.find(u => u.username === state.session.username);
+              const cur = state.users.find(u => normMember(u.username) === normMember(state.session.username));
               if (!cur || cur.active === false) {
                 showDenied("Hesabınız sunucuda silindi veya pasifleştirildi.");
               } else if (cur.role !== "admin" && cur.approvedDevice !== getDeviceId()) {
@@ -815,9 +825,12 @@
     function canAccessProject(p) {
       if (!state.session || !p || p.deletedAt) return false;
       if (state.session.role === "admin") return true;
-      const u = state.session.username;
+      const u = normMember(state.session.username);
       const team = getTeamById(p.teamId);
-      return Boolean(team && Array.isArray(team.members) && team.members.includes(u));
+      if (team && Array.isArray(team.members) && team.members.some(m => normMember(m) === u)) {
+        return true;
+      }
+      return getUserTeams(u).some(t => String(t.id).trim() === String(p.teamId || "").trim());
     }
 
     function showDenied(reason) {
@@ -832,7 +845,7 @@
       const u = document.getElementById("loginUser").value.trim();
       const p = document.getElementById("loginPass").value.trim();
       const dev = getDeviceId();
-      const user = state.users.find(x => x.username.trim() === u && String(x.pass).trim() === p);
+      const user = state.users.find(x => normMember(x.username) === normMember(u) && String(x.pass).trim() === p);
       if (!user) return showDenied("Kullanıcı adı veya şifre geçersiz. Sistem yalnızca tanımlı hesaplara açıktır.");
       if (user.active === false) return showDenied("Hesabınız yönetici tarafından pasifleştirilmiş (aktif değil).");
       if (user.role !== "admin") {
@@ -1318,10 +1331,10 @@
     }
 
     function renderTeamPicker(selectedMembers = []) {
-      const set = new Set(selectedMembers);
+      const set = new Set(selectedMembers.map(normMember));
       document.getElementById("teamMembersPicker").innerHTML = state.users.map(u => `
         <label style="display:flex;align-items:center;gap:6px;text-transform:none;font-size:.86rem;background:#f8fafc;border:1px solid #cbd5e1;padding:6px 10px;border-radius:4px;">
-          <input type="checkbox" class="grpMemberChk" value="${u.username}" ${set.has(u.username) ? "checked" : ""} style="width:auto;" />
+          <input type="checkbox" class="grpMemberChk" value="${u.username}" ${set.has(normMember(u.username)) ? "checked" : ""} style="width:auto;" />
           <span>${u.username} (${u.role === "admin" ? "Yönetici" : "Kullanıcı"})</span>
         </label>
       `).join("");
@@ -1347,7 +1360,7 @@
 
     async function saveTeamGroup() {
       const name = document.getElementById("newTeamName").value.trim();
-      const members = Array.from(document.querySelectorAll(".grpMemberChk:checked")).map(el => el.value);
+      const members = Array.from(document.querySelectorAll(".grpMemberChk:checked")).map(el => el.value.trim());
       if (!name) return showToast("Grup adı girin.");
       if (!members.length) return showToast("En az bir üye seçin.");
 
@@ -1404,11 +1417,11 @@
       const rec = {
         username,
         pass,
-        role: username === "admin" ? "admin" : role,
+        role: normMember(username) === "admin" ? "admin" : role,
         active,
         approvedDevice: dev
       };
-      const existing = state.users.find(u => u.username === username);
+      const existing = state.users.find(u => normMember(u.username) === normMember(username));
       if (existing) Object.assign(existing, rec);
       else state.users.push(rec);
       saveState(null, true);
@@ -1418,8 +1431,8 @@
     }
 
     function toggleUserActive(username) {
-      const u = state.users.find(x => x.username === username);
-      if (!u || username === "admin") return;
+      const u = state.users.find(x => normMember(x.username) === normMember(username));
+      if (!u || normMember(username) === "admin") return;
       u.active = u.active === false ? true : false;
       saveState(null, true);
       pushRemoteUser(u);
@@ -1428,21 +1441,21 @@
     }
 
     function deleteUser(username) {
-      if (!username || username === "admin") return showToast("Ana admin hesabı silinemez.");
+      if (!username || normMember(username) === "admin") return showToast("Ana admin hesabı silinemez.");
       if (state.session?.role !== "admin") return showDenied("Kullanıcı silme yetkiniz yok.");
       if (!confirm(`${username} kullanıcısını kalıcı olarak silmek istiyor musunuz?`)) return;
 
-      state.users = state.users.filter(u => u.username !== username);
+      state.users = state.users.filter(u => normMember(u.username) !== normMember(username));
       const changedTeams = [];
       state.teams.forEach(t => {
-        if (Array.isArray(t.members) && t.members.includes(username)) {
-          t.members = t.members.filter(m => m !== username);
+        if (Array.isArray(t.members) && t.members.some(m => normMember(m) === normMember(username))) {
+          t.members = t.members.filter(m => normMember(m) !== normMember(username));
           t.updatedAt = Date.now();
           changedTeams.push(t);
         }
       });
 
-      const loggedOutSelf = state.session.username === username;
+      const loggedOutSelf = normMember(state.session.username) === normMember(username);
       if (loggedOutSelf) state.session = null;
 
       saveState(null, true);
@@ -1481,7 +1494,7 @@
 
       document.getElementById("usersTable").innerHTML = state.users.map(u => {
         const isActive = u.active !== false;
-        const isRootAdmin = u.username === "admin";
+        const isRootAdmin = normMember(u.username) === "admin";
         const roleLabel = u.role === "admin" ? "Yönetici" : "Kullanıcı";
         const groups = getUserTeams(u.username).map(t => t.name).join(", ") || "Grup yok";
         const actions = !isRootAdmin
@@ -1530,7 +1543,7 @@
     initFirebaseSync();
     renderSession();
     if (state.session) {
-      const u = state.users.find(x => x.username === state.session.username);
+      const u = state.users.find(x => normMember(x.username) === normMember(state.session.username));
       if (!u || u.active === false || (u.role !== "admin" && u.approvedDevice !== getDeviceId())) {
         showDenied("Oturum yetkisi doğrulanamadı veya cihaz onaylı değil.");
       } else {

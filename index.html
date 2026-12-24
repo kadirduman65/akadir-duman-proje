@@ -8,6 +8,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     :root {
       --navy-950: #07192d;
@@ -111,6 +113,27 @@
     .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
     .tab.active { background: var(--navy-950); color: #fff; }
     .team-box { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .map-canvas {
+      width: 100%;
+      height: 540px;
+      border: 1.5px solid var(--line);
+      border-radius: 6px;
+      background: #f1f5f9;
+      overflow: hidden;
+    }
+    .map-pin-label {
+      background: #07192d;
+      color: #fff;
+      border: 1.5px solid #f59e0b;
+      border-radius: 4px;
+      padding: 2px 7px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      box-shadow: 0 3px 10px rgba(0,0,0,.28);
+      transform: translate(-50%, -135%);
+      display: inline-block;
+    }
     .pafta-frame {
       width: 100%;
       background: #fff;
@@ -201,15 +224,20 @@
     </section>
 
     <section id="projectsView" class="hidden">
+      <div class="tabs">
+        <button class="btn-outline tab active" id="tabProjectsBtn" onclick="switchMainTab('projects')">Projeler</button>
+        <button class="btn-outline tab" id="tabMapBtn" onclick="switchMainTab('map')">Harita</button>
+      </div>
+
       <div class="panel">
         <div class="row" style="justify-content:space-between;">
           <div>
-            <h2 style="margin:0;color:var(--navy-950);">Projeler</h2>
+            <h2 id="mainSectionTitle" style="margin:0;color:var(--navy-950);">Projeler</h2>
             <small id="scopeNote" style="color:var(--slate-500);"></small>
           </div>
           <div class="row">
-            <select id="groupFilter" onchange="renderProjects()" style="width:200px;"></select>
-            <input id="projectSearch" placeholder="Kod veya hat adı ara..." oninput="renderProjects()" style="width:210px;" />
+            <select id="groupFilter" onchange="renderProjects(); if(!document.getElementById('mapTabSection').classList.contains('hidden')) renderProjectsMap();" style="width:200px;"></select>
+            <input id="projectSearch" placeholder="Kod veya hat adı ara..." oninput="renderProjects(); if(!document.getElementById('mapTabSection').classList.contains('hidden')) renderProjectsMap();" style="width:210px;" />
             <button class="btn-outline" onclick="exportBackupJson()">Yedek İndir</button>
             <button class="btn-outline" onclick="triggerRestoreJson()">Yedek Yükle</button>
             <input type="file" id="backupFileInput" accept="application/json,.json" class="hidden" onchange="handleRestoreFile(event)" />
@@ -217,7 +245,25 @@
           </div>
         </div>
       </div>
-      <div id="projectsList" class="grid-2"></div>
+
+      <div id="projectsTabSection">
+        <div id="projectsList" class="grid-2"></div>
+      </div>
+
+      <div id="mapTabSection" class="panel hidden">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px;">
+          <div class="row" style="flex:1;min-width:260px;">
+            <input id="gmapsApiKeyInput" placeholder="Opsiyonel Google Maps JS API Key (boşsa ücretsiz harita)" style="max-width:340px;" oninput="saveGmapsKey(this.value)" />
+            <button class="btn-outline" onclick="renderProjectsMap(true)">Haritayı Yenile</button>
+          </div>
+          <div class="row">
+            <span class="pill" id="mapEngineBadge" style="color:var(--navy-900);background:#e2e8f0;">Harita: OpenStreetMap (Ücretsiz)</span>
+            <button class="btn-navy" onclick="openAllProjectsInGoogleMaps()">Google Maps'te Aç</button>
+          </div>
+        </div>
+        <div id="projectsMapCanvas" class="map-canvas"></div>
+        <div id="mapProjectChips" class="team-box" style="margin-top:12px;"></div>
+      </div>
     </section>
 
     <section id="detailView" class="hidden">
@@ -357,6 +403,7 @@
     };
 
     const APP_CONFIG = { trashRetentionMs: 24 * 60 * 60 * 1000 };
+    const GMAPS_KEY_STORAGE = "akd_gmaps_js_api_key";
     const POLE_TYPES = [
       "9A",
       "G-10I (207 kg)", "G-12I (258 kg)", "G-K1 (326 kg)", "G-K2 (504 kg)",
@@ -390,9 +437,22 @@
     let usersSnapshotInitialized = false;
     let teamsSnapshotInitialized = false;
     let projectsSnapshotInitialized = false;
+    let leafletMap = null;
+    let leafletLayerGroup = null;
+    let gmapsInstance = null;
+    let gmapsMarkers = [];
+    let gmapsScriptLoading = null;
 
     function normMember(v) {
       return String(v || "").trim().toLowerCase();
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
     }
 
     function asciiSafe(str) {
@@ -427,9 +487,7 @@
           rev: 1, updatedAt: Date.now(), updatedBy: "admin",
           lat: 38.4891, lng: 43.3832, deletedAt: null, deletedBy: null,
           poles: [
-            { id: "p1", no: 1, parentNo: null, tag: "767585", poleType: "G-K1 (326 kg)", consoleType: CONSOLE_TYPES[0], consoleCount: 2, makizCount: 2, k1GergiCount: 1, armature: "Var", watt: "70W", meterCount: 1, meterMt: 15, meterPhase: "Monofaz", subCount: 2, subMt: 20, subPhase: "Trifaz", conductor: "2 X 16 + 25 mm²", note: "Ana çıkış direği" },
-            { id: "p2", no: 2, parentNo: 1, tag: "767586", poleType: "9A", consoleType: CONSOLE_TYPES[1], consoleCount: 1, makizCount: 1, k1GergiCount: 0, armature: "Yok", watt: "", meterCount: 0, meterMt: 0, meterPhase: "Monofaz", subCount: 1, subMt: 10, subPhase: "Monofaz", conductor: "3*50", note: "" },
-            { id: "p3", no: 3, parentNo: 1, tag: "767587", poleType: "G-12I (258 kg)", consoleType: CONSOLE_TYPES[2], consoleCount: 1, makizCount: 0, k1GergiCount: 2, armature: "Var", watt: "150W", meterCount: 2, meterMt: 25, meterPhase: "Trifaz", subCount: 0, subMt: 0, subPhase: "Trifaz", conductor: "3*70", note: "Yol kenarı çatal" }
+            { id: "p1", no: 1, parentNo: null, tag: "767585", poleType: "G-K1 (326 kg)", consoleType: CONSOLE_TYPES[0], consoleCount: 2, makizCount: 2, k1GergiCount: 1, armature: "Var", watt: "70W", meterCount: 1, meterMt: 15, meterPhase: "Monofaz", subCount: 2, subMt: 20, subPhase: "Trifaz", conductor: "2 X 16 + 25 mm²", note: "Ana çıkış direği" }
           ]
         }]
       };
@@ -633,7 +691,10 @@
     function refreshActiveViews(notice = null) {
       const visibleIds = ["projectsView", "detailView", "adminView"];
       const active = visibleIds.find(id => !document.getElementById(id).classList.contains("hidden"));
-      if (active === "projectsView") renderProjects();
+      if (active === "projectsView") {
+        renderProjects();
+        if (!document.getElementById("mapTabSection").classList.contains("hidden")) renderProjectsMap();
+      }
       if (active === "detailView") {
         const p = currentProject();
         if (!p || !canAccessProject(p)) {
@@ -733,9 +794,7 @@
             const map = new Map(remoteTeams.map(t => [t.id, t]));
             for (const loc of state.teams) {
               const rem = map.get(loc.id);
-              if (!rem) {
-                map.set(loc.id, loc);
-              } else if ((loc.updatedAt || 0) > (rem.updatedAt || 0) + 2000) {
+              if (!rem || (loc.updatedAt || 0) > (rem.updatedAt || 0) + 2000) {
                 map.set(loc.id, loc);
               }
             }
@@ -876,9 +935,219 @@
       ["deniedView", "loginView", "projectsView", "detailView", "adminView"].forEach(v => {
         document.getElementById(v).classList.toggle("hidden", v !== id);
       });
-      if (id === "projectsView") renderProjects();
+      if (id === "projectsView") {
+        switchMainTab(document.getElementById("mapTabSection").classList.contains("hidden") ? "projects" : "map");
+      }
       if (id === "detailView") renderDetail();
       if (id === "adminView") renderAdmin();
+    }
+
+    function switchMainTab(tab) {
+      const isMap = tab === "map";
+      document.getElementById("tabProjectsBtn").classList.toggle("active", !isMap);
+      document.getElementById("tabMapBtn").classList.toggle("active", isMap);
+      document.getElementById("projectsTabSection").classList.toggle("hidden", isMap);
+      document.getElementById("mapTabSection").classList.toggle("hidden", !isMap);
+      document.getElementById("mainSectionTitle").textContent = isMap ? "Harita — Proje Konumları" : "Projeler";
+      renderProjects();
+      if (isMap) {
+        const keyInput = document.getElementById("gmapsApiKeyInput");
+        if (keyInput && !keyInput.value) {
+          keyInput.value = localStorage.getItem(GMAPS_KEY_STORAGE) || "";
+        }
+        renderProjectsMap(true);
+      }
+    }
+
+    function saveGmapsKey(val) {
+      const clean = String(val || "").trim();
+      if (clean) localStorage.setItem(GMAPS_KEY_STORAGE, clean);
+      else localStorage.removeItem(GMAPS_KEY_STORAGE);
+    }
+
+    function filteredVisibleProjects() {
+      const q = (document.getElementById("projectSearch").value || "").toLowerCase();
+      const selectedGroup = document.getElementById("groupFilter").value;
+      return visibleProjects().filter(p => {
+        if (selectedGroup && p.teamId !== selectedGroup) return false;
+        const gName = getTeamById(p.teamId)?.name || "";
+        return (p.name + p.code + p.ownerUid + gName).toLowerCase().includes(q);
+      });
+    }
+
+    function openAllProjectsInGoogleMaps() {
+      const list = filteredVisibleProjects().filter(p => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
+      if (!list.length) return showToast("Haritada gösterilecek GPS'li proje yok.");
+      if (list.length === 1) {
+        const p = list[0];
+        window.open(`https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`, "_blank");
+        return;
+      }
+      const origin = `${list[0].lat},${list[0].lng}`;
+      const destination = `${list[list.length - 1].lat},${list[list.length - 1].lng}`;
+      const waypoints = list.slice(1, -1).map(p => `${p.lat},${p.lng}`).join("|");
+      const url = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}${waypoints ? `&waypoints=${encodeURIComponent(waypoints)}` : ""}`;
+      window.open(url, "_blank");
+    }
+
+    function loadGoogleMapsApi(apiKey) {
+      if (window.google?.maps) return Promise.resolve(window.google.maps);
+      if (gmapsScriptLoading) return gmapsScriptLoading;
+      gmapsScriptLoading = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly`;
+        script.async = true;
+        script.onload = () => {
+          gmapsScriptLoading = null;
+          window.google?.maps ? resolve(window.google.maps) : reject(new Error("Google Maps yüklenemedi."));
+        };
+        script.onerror = () => {
+          gmapsScriptLoading = null;
+          reject(new Error("Google Maps API anahtarı veya ağ erişimi reddedildi."));
+        };
+        document.head.appendChild(script);
+      });
+      return gmapsScriptLoading;
+    }
+
+    async function renderProjectsMap(forceFit = false) {
+      const list = filteredVisibleProjects().filter(p => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
+      const badge = document.getElementById("mapEngineBadge");
+      const chips = document.getElementById("mapProjectChips");
+      const canvas = document.getElementById("projectsMapCanvas");
+
+      chips.innerHTML = list.map(p => {
+        const label = `${p.code} — ${p.name}`;
+        return `<button class="btn-outline" style="font-size:.78rem;" onclick="focusProjectOnMap('${p.id}')">${escapeHtml(label)}</button>`;
+      }).join("") || "<span style='color:var(--slate-500);font-size:.85rem;'>GPS koordinatı girilmiş proje bulunamadı.</span>";
+
+      const apiKey = (document.getElementById("gmapsApiKeyInput")?.value || localStorage.getItem(GMAPS_KEY_STORAGE) || "").trim();
+
+      if (apiKey) {
+        try {
+          const maps = await loadGoogleMapsApi(apiKey);
+          badge.textContent = "Harita: Google Maps API (İğneli)";
+          if (!gmapsInstance) {
+            gmapsInstance = new maps.Map(canvas, {
+              center: { lat: 38.4891, lng: 43.3832 },
+              zoom: 10,
+              mapTypeControl: true
+            });
+          }
+          gmapsMarkers.forEach(m => m.setMap(null));
+          gmapsMarkers = [];
+          const bounds = new maps.LatLngBounds();
+          const infoWindow = new maps.InfoWindow();
+
+          list.forEach(p => {
+            const pos = { lat: Number(p.lat), lng: Number(p.lng) };
+            const title = `${p.code} — ${p.name}`;
+            const marker = new maps.Marker({
+              position: pos,
+              map: gmapsInstance,
+              title,
+              label: { text: p.code, color: "#ffffff", fontWeight: "700", fontSize: "10px" }
+            });
+            marker.addListener("click", () => {
+              infoWindow.setContent(
+                `<div style="font-family:Segoe UI,sans-serif;min-width:170px;">
+                  <strong>${escapeHtml(title)}</strong><br/>
+                  <small>${Number(p.lat).toFixed(5)}, ${Number(p.lng).toFixed(5)}</small><br/>
+                  <div style="margin-top:6px;display:flex;gap:6px;">
+                    <button onclick="openProject('${p.id}')">Projeyi Aç</button>
+                    <a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank">Google Maps</a>
+                  </div>
+                </div>`
+              );
+              infoWindow.open(gmapsInstance, marker);
+            });
+            gmapsMarkers.push({ id: p.id, marker, pos });
+            bounds.extend(pos);
+          });
+          if (forceFit && list.length > 0) {
+            gmapsInstance.fitBounds(bounds);
+          }
+          return;
+        } catch (err) {
+          badge.textContent = "Harita: OpenStreetMap (GMaps fallback)";
+          showToast(err.message);
+        }
+      } else {
+        badge.textContent = "Harita: OpenStreetMap (Ücretsiz)";
+      }
+
+      if (typeof L === "undefined") {
+        canvas.innerHTML = "<div style='padding:16px;'>Harita kütüphanesi yüklenemedi.</div>";
+        return;
+      }
+      if (!leafletMap) {
+        leafletMap = L.map(canvas).setView([38.4891, 43.3832], 10);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: "&copy; OpenStreetMap"
+        }).addTo(leafletLayerGroup = L.layerGroup().addTo(leafletMap));
+      } else if (!leafletLayerGroup) {
+        leafletLayerGroup = L.layerGroup().addTo(leafletMap);
+      }
+
+      leafletLayerGroup.clearLayers();
+      const bounds = [];
+
+      list.forEach(p => {
+        const lat = Number(p.lat), lng = Number(p.lng);
+        const title = `${p.code} — ${p.name}`;
+        const marker = L.circleMarker([lat, lng], {
+          radius: 8,
+          color: "#07192d",
+          weight: 2,
+          fillColor: "#b45309",
+          fillOpacity: 1
+        });
+        const labelIcon = L.divIcon({
+          className: "map-pin-label-wrap",
+          html: `<div class="map-pin-label">${escapeHtml(title)}</div>`,
+          iconSize: [0, 0]
+        });
+        const labelMarker = L.marker([lat, lng], { icon: labelIcon, interactive: false });
+
+        marker.bindPopup(
+          `<div>
+            <strong>${escapeHtml(title)}</strong><br/>
+            <small>GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)}</small><br/>
+            <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn-navy" style="padding:4px 8px;font-size:12px;" onclick="openProject('${p.id}')">Projeyi Aç</button>
+              <a href="https://www.google.com/maps/search/?api=1&query=${lat},${lng}" target="_blank" style="align-self:center;font-size:12px;">Google Maps</a>
+            </div>
+          </div>`
+        );
+        marker._projectId = p.id;
+        leafletLayerGroup.addLayer(marker);
+        leafletLayerGroup.addLayer(labelMarker);
+        bounds.push([lat, lng]);
+      });
+
+      setTimeout(() => {
+        leafletMap.invalidateSize();
+        if (forceFit && bounds.length === 1) leafletMap.setView(bounds[0], 14);
+        else if (forceFit && bounds.length > 1) leafletMap.fitBounds(bounds, { padding: [40, 40] });
+      }, 60);
+    }
+
+    function focusProjectOnMap(projectId) {
+      const p = state.projects.find(x => x.id === projectId);
+      if (!p || !Number.isFinite(Number(p.lat)) || !Number.isFinite(Number(p.lng))) return;
+      const apiKey = (document.getElementById("gmapsApiKeyInput")?.value || localStorage.getItem(GMAPS_KEY_STORAGE) || "").trim();
+      if (apiKey && gmapsInstance) {
+        const pos = { lat: Number(p.lat), lng: Number(p.lng) };
+        gmapsInstance.panTo(pos);
+        gmapsInstance.setZoom(15);
+        return;
+      }
+      if (leafletMap) {
+        leafletMap.setView([Number(p.lat), Number(p.lng)], 15);
+        leafletLayerGroup?.eachLayer(layer => {
+          if (layer._projectId === projectId && layer.openPopup) layer.openPopup();
+        });
+      }
     }
 
     function visibleProjects() {
@@ -900,18 +1169,12 @@
 
     function renderProjects() {
       renderGroupFilter();
-      const q = (document.getElementById("projectSearch").value || "").toLowerCase();
-      const selectedGroup = document.getElementById("groupFilter").value;
       const isAdmin = state.session?.role === "admin";
       const myGroups = getUserTeams(state.session?.username).map(t => t.name);
       document.getElementById("scopeNote").textContent = isAdmin
         ? "Yönetici Görünümü: Tüm gruplar ve grup üyelerinin projeleri"
         : `Grup Görünümü (${myGroups.join(", ") || "Grup yok"}): Gruptaki herkesin projeleri ortak görünür`;
-      const list = visibleProjects().filter(p => {
-        if (selectedGroup && p.teamId !== selectedGroup) return false;
-        const gName = getTeamById(p.teamId)?.name || "";
-        return (p.name + p.code + p.ownerUid + gName).toLowerCase().includes(q);
-      });
+      const list = filteredVisibleProjects();
       document.getElementById("projectsList").innerHTML = list.map(p => {
         const g = getTeamById(p.teamId);
         return `

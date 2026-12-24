@@ -134,6 +134,18 @@
       transform: translate(-50%, -135%);
       display: inline-block;
     }
+    .my-loc-label {
+      background: #0f766e;
+      color: #fff;
+      border: 1.5px solid #ffffff;
+      border-radius: 4px;
+      padding: 2px 7px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      transform: translate(-50%, -150%);
+      display: inline-block;
+    }
     .pafta-frame {
       width: 100%;
       background: #fff;
@@ -161,7 +173,7 @@
       padding: 6px;
       overflow: auto;
     }
-    .kroki-box svg { width: 100%; height: auto; min-height: 360px; display: block; }
+    .kroki-box svg { width: 100%; height: auto; min-height: 390px; display: block; }
     .spec-table { width: 100%; border-collapse: collapse; font-size: .76rem; }
     .spec-table th, .spec-table td {
       border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: middle;
@@ -254,6 +266,7 @@
         <div class="row" style="justify-content:space-between;margin-bottom:12px;">
           <div class="row" style="flex:1;min-width:260px;">
             <input id="gmapsApiKeyInput" placeholder="Opsiyonel Google Maps JS API Key (boşsa uydu harita)" style="max-width:340px;" oninput="saveGmapsKey(this.value)" />
+            <button class="btn-teal" onclick="locateUserOnMap()" title="Mevcut konumunu bul ve çevredeki projeleri göster">📍 Mevcut Konumum</button>
             <button class="btn-outline" onclick="renderProjectsMap(true)">Haritayı Yenile</button>
           </div>
           <div class="row">
@@ -273,6 +286,7 @@
                 <th>Grup</th>
                 <th>Enlem (Lat)</th>
                 <th>Boylam (Lng)</th>
+                <th>Mesafe</th>
                 <th>Direk</th>
                 <th>İşlem</th>
               </tr>
@@ -428,6 +442,7 @@
       'G-K2" (418 kg)', 'G-K3" (566 kg)', 'G-K4" (790 kg)', "G-N-12 (1/0) (496 kg)"
     ];
     const CONSOLE_TYPES = [
+      "null",
       "G-n 60 (4,34 kg)", "G-n 80 (5,42 kg)", "G-t 60 (3,02 kg)", "G-t 80 (3,77 kg)",
       "G-P 100 (23,56 kg)", "G-P 150 (31,1 kg)", "G-P 200 (38,64 kg)", "G-P 250 (46,56 kg)",
       "G-P 300 (54,1 kg)", "G-ÇP 100 (52,97 kg)", "G-ÇP 150 (73 kg)", "G-ÇP 200 (93,03 kg)",
@@ -458,7 +473,9 @@
     let leafletLayerGroup = null;
     let gmapsInstance = null;
     let gmapsMarkers = [];
+    let gmapsUserMarker = null;
     let gmapsScriptLoading = null;
+    let userCurrentLocation = null;
 
     function normMember(v) {
       return String(v || "").trim().toLowerCase();
@@ -483,6 +500,25 @@
         .replace(/²/g, "2");
     }
 
+    function sanitizeFileName(name) {
+      const cleaned = asciiSafe(name || "Proje")
+        .replace(/[\\/:*?"<>|]+/g, "_")
+        .replace(/\s+/g, "_")
+        .replace(/_+/g, "_")
+        .replace(/^_+|_+$/g, "");
+      return cleaned || "Proje";
+    }
+
+    function distanceKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const toRad = d => d * Math.PI / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
     function getDeviceId() {
       let id = localStorage.getItem("akd_device_id");
       if (!id) {
@@ -504,7 +540,7 @@
           rev: 1, updatedAt: Date.now(), updatedBy: "admin",
           lat: 38.4891, lng: 43.3832, deletedAt: null, deletedBy: null,
           poles: [
-            { id: "p1", no: 1, parentNo: null, tag: "767585", poleType: "G-K1 (326 kg)", consoleType: CONSOLE_TYPES[0], consoleCount: 2, makizCount: 2, k1GergiCount: 1, armature: "Var", watt: "70W", meterCount: 1, meterMt: 15, meterPhase: "Monofaz", subCount: 2, subMt: 20, subPhase: "Trifaz", conductor: "2 X 16 + 25 mm²", note: "Ana çıkış direği" }
+            { id: "p1", no: 1, parentNo: null, tag: "767585", poleType: "G-K1 (326 kg)", consoleType: "G-n 60 (4,34 kg)", consoleCount: 2, makizCount: 2, k1GergiCount: 1, armature: "Var", watt: "70W", meterCount: 1, meterMt: 15, meterPhase: "Monofaz", subCount: 2, subMt: 20, subPhase: "Trifaz", conductor: "2 X 16 + 25 mm²", note: "Ana çıkış direği" }
           ]
         }]
       };
@@ -537,6 +573,7 @@
         updatedBy: p.updatedBy || p.ownerUid || "admin",
         poles: (p.poles || []).map(pole => ({
           ...pole,
+          consoleType: pole.consoleType || "null",
           makizCount: Number.isFinite(Number(pole.makizCount)) ? Number(pole.makizCount) : 0,
           k1GergiCount: Number.isFinite(Number(pole.k1GergiCount)) ? Number(pole.k1GergiCount) : 0,
           note: String(pole.note || "").trim()
@@ -891,7 +928,7 @@
 
     function showToast(msg) {
       const t = document.getElementById("toast"); t.textContent = msg; t.classList.remove("hidden");
-      clearTimeout(window._tt); window._tt = setTimeout(() => t.classList.add("hidden"), 2800);
+      clearTimeout(window._tt); window._tt = setTimeout(() => t.classList.add("hidden"), 3400);
     }
 
     const devId = getDeviceId();
@@ -992,6 +1029,54 @@
       });
     }
 
+    function locateUserOnMap() {
+      if (!navigator.geolocation) return showToast("Tarayıcı konum desteğine sahip değil.");
+      showToast("Mevcut konum alınıyor...");
+      navigator.geolocation.getCurrentPosition(async (pos) => {
+        userCurrentLocation = {
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6))
+        };
+        await renderProjectsMap(false);
+
+        const list = filteredVisibleProjects().filter(p => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
+        let nearestMsg = "";
+        if (list.length > 0) {
+          const sorted = list
+            .map(p => ({ p, d: distanceKm(userCurrentLocation.lat, userCurrentLocation.lng, Number(p.lat), Number(p.lng)) }))
+            .sort((a, b) => a.d - b.d);
+          const nearest = sorted[0];
+          const dStr = nearest.d < 1 ? `${Math.round(nearest.d * 1000)} m` : `${nearest.d.toFixed(2)} km`;
+          nearestMsg = ` — En yakın: ${nearest.p.code} (${dStr})`;
+        }
+
+        const apiKey = (document.getElementById("gmapsApiKeyInput")?.value || localStorage.getItem(GMAPS_KEY_STORAGE) || "").trim();
+        if (apiKey && gmapsInstance && window.google?.maps) {
+          gmapsInstance.panTo(userCurrentLocation);
+          gmapsInstance.setZoom(15);
+          if (gmapsUserMarker) gmapsUserMarker.setMap(null);
+          gmapsUserMarker = new window.google.maps.Marker({
+            position: userCurrentLocation,
+            map: gmapsInstance,
+            title: "Mevcut Konumum",
+            icon: {
+              path: window.google.maps.SymbolPath.CIRCLE,
+              scale: 9,
+              fillColor: "#0f766e",
+              fillOpacity: 1,
+              strokeColor: "#ffffff",
+              strokeWeight: 2.5
+            }
+          });
+        } else if (leafletMap) {
+          leafletMap.setView([userCurrentLocation.lat, userCurrentLocation.lng], 15);
+        }
+        showToast(`Konum güncellendi${nearestMsg}`);
+      }, () => {
+        showToast("Konum izni verilmedi veya konum alınamadı.");
+      }, { enableHighAccuracy: true, timeout: 10000 });
+    }
+
     function openAllProjectsInGoogleMaps() {
       const list = filteredVisibleProjects().filter(p => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
       if (!list.length) return showToast("Haritada gösterilecek GPS'li proje yok.");
@@ -1046,6 +1131,11 @@
           const hasGps = Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng));
           const latText = hasGps ? Number(p.lat).toFixed(6) : "GPS Yok";
           const lngText = hasGps ? Number(p.lng).toFixed(6) : "GPS Yok";
+          let distText = "-";
+          if (hasGps && userCurrentLocation) {
+            const km = distanceKm(userCurrentLocation.lat, userCurrentLocation.lng, Number(p.lat), Number(p.lng));
+            distText = km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(2)} km`;
+          }
           return `
             <tr>
               <td><strong>${escapeHtml(p.code)}</strong></td>
@@ -1053,6 +1143,7 @@
               <td>${escapeHtml(gName)}</td>
               <td>${latText}</td>
               <td>${lngText}</td>
+              <td>${distText}</td>
               <td>${(p.poles || []).length}</td>
               <td>
                 <div class="row" style="gap:6px;">
@@ -1065,7 +1156,7 @@
               </td>
             </tr>
           `;
-        }).join("") || `<tr><td colspan="7">Filtreye uyan proje bulunamadı.</td></tr>`;
+        }).join("") || `<tr><td colspan="8">Filtreye uyan proje bulunamadı.</td></tr>`;
       }
 
       const apiKey = (document.getElementById("gmapsApiKeyInput")?.value || localStorage.getItem(GMAPS_KEY_STORAGE) || "").trim();
@@ -1114,6 +1205,7 @@
             gmapsMarkers.push({ id: p.id, marker, pos });
             bounds.extend(pos);
           });
+          if (userCurrentLocation) bounds.extend(userCurrentLocation);
           if (forceFit && list.length > 0) {
             gmapsInstance.fitBounds(bounds);
           }
@@ -1166,6 +1258,28 @@
 
       leafletLayerGroup.clearLayers();
       const bounds = [];
+
+      if (userCurrentLocation) {
+        const uLat = userCurrentLocation.lat, uLng = userCurrentLocation.lng;
+        const userDot = L.circleMarker([uLat, uLng], {
+          radius: 9,
+          color: "#ffffff",
+          weight: 2.5,
+          fillColor: "#0f766e",
+          fillOpacity: 1
+        }).bindPopup("<strong>Mevcut Konumunuz</strong>");
+        const userLabel = L.marker([uLat, uLng], {
+          icon: L.divIcon({
+            className: "my-loc-label-wrap",
+            html: `<div class="my-loc-label">📍 Konumum</div>`,
+            iconSize: [0, 0]
+          }),
+          interactive: false
+        });
+        leafletLayerGroup.addLayer(userDot);
+        leafletLayerGroup.addLayer(userLabel);
+        bounds.push([uLat, uLng]);
+      }
 
       list.forEach(p => {
         const lat = Number(p.lat), lng = Number(p.lng);
@@ -1338,15 +1452,15 @@
         const d = depthOf(pole);
         (byDepth[d] = byDepth[d] || []).push(pole);
       });
-      const colStep = 210, rowStep = 110, padX = 95, padY = 75;
-      let maxX = 900, maxY = 340;
+      const colStep = 225, rowStep = 148, padX = 100, padY = 82;
+      let maxX = 920, maxY = 390;
       Object.entries(byDepth).forEach(([d, arr]) => {
         const x = padX + Number(d) * colStep;
         arr.forEach((pole, idx) => {
           const y = padY + idx * rowStep;
           coords[pole.no] = { x, y };
-          maxX = Math.max(maxX, x + 130);
-          maxY = Math.max(maxY, y + 75);
+          maxX = Math.max(maxX, x + 145);
+          maxY = Math.max(maxY, y + 115);
         });
       });
       return { coords, maxX, maxY };
@@ -1387,7 +1501,7 @@
       document.getElementById("modalContent").innerHTML = `
         <h3 style="margin-top:0;color:var(--navy-950);">Projeyi Düzenle</h3>
         <div class="grid-2">
-          <div><label>Ad</label><input id="epName" value="${p.name}" /></div>
+          <div><label>Ad</label><input id="epName" value="${escapeHtml(p.name)}" /></div>
           <div><label>Grup / Ekip</label><select id="epTeam">${groupOpts}</select></div>
           <div><label>Enlem</label><input id="epLat" value="${p.lat ?? ""}" /></div>
           <div><label>Boylam</label><input id="epLng" value="${p.lng ?? ""}" /></div>
@@ -1420,9 +1534,9 @@
         <div class="grid-3">
           <div><label>Çıkış Alınan Direk</label><select id="fParent">${parents}</select></div>
           <div><label>No</label><input id="fNo" type="number" value="${nextNo}" /></div>
-          <div><label>Etiket</label><input id="fTag" value="${ex?.tag ?? ""}" /></div>
+          <div><label>Etiket</label><input id="fTag" value="${escapeHtml(ex?.tag ?? "")}" /></div>
           <div><label>Direk Tipi</label><select id="fPole">${opts(POLE_TYPES, ex?.poleType)}</select></div>
-          <div><label>Konsol Tipi</label><select id="fConsole">${opts(CONSOLE_TYPES, ex?.consoleType)}</select></div>
+          <div><label>Konsol Tipi</label><select id="fConsole">${opts(CONSOLE_TYPES, ex?.consoleType ?? "null")}</select></div>
           <div><label>Konsol Adet</label><select id="fConsoleCount">${rng(0, 6, ex?.consoleCount ?? 1)}</select></div>
           <div><label>Makiz Adet (0/10)</label><select id="fMakizCount">${rng(0, 10, ex?.makizCount ?? 0)}</select></div>
           <div><label>K1 Gergi Adet (0/10)</label><select id="fK1GergiCount">${rng(0, 10, ex?.k1GergiCount ?? 0)}</select></div>
@@ -1437,8 +1551,8 @@
           <div><label>Abone Kablo</label><select id="fSubPh"><option ${ex?.subPhase === "Monofaz" ? "selected" : ""}>Monofaz</option><option ${ex?.subPhase === "Trifaz" ? "selected" : ""}>Trifaz</option></select></div>
         </div>
         <div style="margin-top:12px;">
-          <label>Açıklama / Detay (PDF'e İşlenir)</label>
-          <textarea id="fNote" placeholder="Direk, gergi, geçiş veya saha notu...">${ex?.note ?? ""}</textarea>
+          <label>Açıklama / Detay (Direk Altında ve PDF'te Görünür)</label>
+          <textarea id="fNote" placeholder="Direk, gergi, geçiş veya saha notu...">${escapeHtml(ex?.note ?? "")}</textarea>
         </div>
         <div class="row" style="margin-top:14px;justify-content:space-between;">
           ${ex ? `<button class="btn-danger" onclick="removePole('${ex.id}')">Sil</button>` : "<span></span>"}
@@ -1497,19 +1611,27 @@
         return `
           <path d="M ${a.x} ${a.y} L ${midX} ${a.y} L ${midX} ${b.y} L ${b.x} ${b.y}" fill="none" stroke="#0b2545" stroke-width="2.4"/>
           <rect x="${midX - 62}" y="${midY - 11}" width="124" height="16" fill="#fff" stroke="#64748b" stroke-width="0.8"/>
-          <text x="${midX}" y="${midY}" font-size="9.5" font-weight="700" fill="#07192d" text-anchor="middle">${pole.conductor}</text>
+          <text x="${midX}" y="${midY}" font-size="9.5" font-weight="700" fill="#07192d" text-anchor="middle">${escapeHtml(pole.conductor)}</text>
         `;
       }).join("");
 
       const nodes = poles.map(pole => {
         const c = coords[pole.no];
+        const noteText = (pole.note || "").trim();
+        const noteShort = noteText.length > 26 ? noteText.slice(0, 25) + "…" : noteText;
+        const noteBox = noteText
+          ? `<line x1="${c.x}" y1="${c.y + 25}" x2="${c.x}" y2="${c.y + 33}" stroke="#b45309" stroke-width="1.4" stroke-dasharray="2,2"/>
+             <rect x="${c.x - 66}" y="${c.y + 33}" width="132" height="24" rx="3" fill="#fffbeb" stroke="#b45309" stroke-width="1.2"/>
+             <text x="${c.x}" y="${c.y + 48}" font-size="8.3" font-weight="700" fill="#78350f" text-anchor="middle">${escapeHtml(noteShort)}</text>`
+          : "";
         return `
           <g style="cursor:pointer" onclick="openPoleModal('${pole.id}')">
             <rect x="${c.x - 38}" y="${c.y - 25}" width="76" height="50" rx="3" fill="#fff" stroke="#0b2545" stroke-width="2"/>
             <line x1="${c.x - 38}" y1="${c.y - 6}" x2="${c.x + 38}" y2="${c.y - 6}" stroke="#0b2545" stroke-width="1"/>
             <text x="${c.x}" y="${c.y - 11}" font-size="10.5" font-weight="800" fill="#07192d" text-anchor="middle">NO ${pole.no}</text>
-            <text x="${c.x}" y="${c.y + 8}" font-size="9" fill="#334155" text-anchor="middle">${pole.tag || "-"}</text>
+            <text x="${c.x}" y="${c.y + 8}" font-size="9" fill="#334155" text-anchor="middle">${escapeHtml(pole.tag || "-")}</text>
             <text x="${c.x}" y="${c.y + 20}" font-size="8" fill="#0f766e" text-anchor="middle">${pole.parentNo ? "Cikis:" + pole.parentNo : "ANA"}</text>
+            ${noteBox}
           </g>
         `;
       }).join("");
@@ -1520,16 +1642,16 @@
         <tr onclick="openPoleModal('${pole.id}')" style="cursor:pointer;">
           <td><strong>${pole.no}</strong></td>
           <td>${pole.parentNo ? "No " + pole.parentNo : "Ana"}</td>
-          <td>${pole.tag || "-"}</td>
-          <td>${pole.poleType}</td>
-          <td>${pole.consoleType} (${pole.consoleCount})</td>
+          <td>${escapeHtml(pole.tag || "-")}</td>
+          <td>${escapeHtml(pole.poleType)}</td>
+          <td>${escapeHtml(pole.consoleType || "null")} (${pole.consoleCount})</td>
           <td>${pole.makizCount ?? 0}</td>
           <td>${pole.k1GergiCount ?? 0}</td>
           <td>${pole.armature}${pole.armature === "Var" ? " / " + pole.watt : ""}</td>
           <td>${pole.meterCount} (${pole.meterMt}m, ${pole.meterPhase})</td>
           <td>${pole.subCount} (${pole.subMt}m, ${pole.subPhase})</td>
-          <td>${pole.conductor}</td>
-          <td>${pole.note || "-"}</td>
+          <td>${escapeHtml(pole.conductor)}</td>
+          <td>${escapeHtml(pole.note || "-")}</td>
         </tr>
       `).join("") || `<tr><td colspan="12">Direk kaydı yok.</td></tr>`;
     }
@@ -1625,6 +1747,19 @@
         doc.text(asciiSafe(pole.tag || "-"), cx, cy + 2.2, { align: "center" });
         doc.setTextColor(15, 118, 110);
         doc.text(pole.parentNo ? `Cikis:${pole.parentNo}` : "ANA", cx, cy + 6.3, { align: "center" });
+
+        if (pole.note && String(pole.note).trim()) {
+          const noteTxt = asciiSafe(String(pole.note).trim()).slice(0, 28);
+          const nw = Math.max(26, Math.min(44, doc.getTextWidth(noteTxt) + 4));
+          const ny = cy + rh / 2 + 2.5;
+          doc.setFillColor(255, 251, 235);
+          doc.setDrawColor(180, 83, 9);
+          doc.setLineWidth(0.4);
+          doc.rect(cx - nw / 2, ny, nw, 6.2, "FD");
+          doc.setTextColor(120, 53, 15);
+          doc.setFontSize(5.6);
+          doc.text(noteTxt, cx, ny + 4.1, { align: "center" });
+        }
       });
 
       const tableRows = poles.map(pole => [
@@ -1632,7 +1767,7 @@
         pole.parentNo ? `No ${pole.parentNo}` : "Ana",
         asciiSafe(pole.tag || "-"),
         asciiSafe(pole.poleType),
-        asciiSafe(`${pole.consoleType} (${pole.consoleCount})`),
+        asciiSafe(`${pole.consoleType || "null"} (${pole.consoleCount})`),
         String(pole.makizCount ?? 0),
         String(pole.k1GergiCount ?? 0),
         asciiSafe(`${pole.armature}${pole.armature === "Var" ? " / " + pole.watt : ""}`),
@@ -1659,8 +1794,9 @@
       doc.text(asciiSafe(`Pafta: A3 Yatay (v${p.rev || 1})  |  Direk Sayisi: ${poles.length}`), margin + 5, pageH - margin - 3.5);
       doc.text("A.Kadir Duman", pageW - margin - 5, pageH - margin - 3.5, { align: "right" });
 
-      doc.save(`${p.code}_A_Kadir_Duman_A3.pdf`);
-      showToast("Tek sayfa A3 PDF indirildi.");
+      const pdfName = `${sanitizeFileName(p.name)}.pdf`;
+      doc.save(pdfName);
+      showToast(`${pdfName} indirildi.`);
     }
 
     function openAdmin() {

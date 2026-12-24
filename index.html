@@ -118,11 +118,11 @@
       height: 540px;
       border: 1.5px solid var(--line);
       border-radius: 6px;
-      background: #f1f5f9;
+      background: #0f172a;
       overflow: hidden;
     }
     .map-pin-label {
-      background: #07192d;
+      background: rgba(7, 25, 45, 0.92);
       color: #fff;
       border: 1.5px solid #f59e0b;
       border-radius: 4px;
@@ -130,7 +130,7 @@
       font-size: 11px;
       font-weight: 700;
       white-space: nowrap;
-      box-shadow: 0 3px 10px rgba(0,0,0,.28);
+      box-shadow: 0 3px 10px rgba(0,0,0,.38);
       transform: translate(-50%, -135%);
       display: inline-block;
     }
@@ -162,9 +162,9 @@
       overflow: auto;
     }
     .kroki-box svg { width: 100%; height: auto; min-height: 360px; display: block; }
-    .spec-table { width: 100%; border-collapse: collapse; font-size: .72rem; }
+    .spec-table { width: 100%; border-collapse: collapse; font-size: .76rem; }
     .spec-table th, .spec-table td {
-      border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top;
+      border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: middle;
     }
     .spec-table th { background: var(--navy-900); color: #fff; font-weight: 700; text-transform: uppercase; }
     .sheet-footer {
@@ -253,16 +253,33 @@
       <div id="mapTabSection" class="panel hidden">
         <div class="row" style="justify-content:space-between;margin-bottom:12px;">
           <div class="row" style="flex:1;min-width:260px;">
-            <input id="gmapsApiKeyInput" placeholder="Opsiyonel Google Maps JS API Key (boşsa ücretsiz harita)" style="max-width:340px;" oninput="saveGmapsKey(this.value)" />
+            <input id="gmapsApiKeyInput" placeholder="Opsiyonel Google Maps JS API Key (boşsa uydu harita)" style="max-width:340px;" oninput="saveGmapsKey(this.value)" />
             <button class="btn-outline" onclick="renderProjectsMap(true)">Haritayı Yenile</button>
           </div>
           <div class="row">
-            <span class="pill" id="mapEngineBadge" style="color:var(--navy-900);background:#e2e8f0;">Harita: OpenStreetMap (Ücretsiz)</span>
+            <span class="pill" id="mapEngineBadge" style="color:var(--navy-900);background:#e2e8f0;">Harita: Uydu + Yol (Esri World Imagery)</span>
             <button class="btn-navy" onclick="openAllProjectsInGoogleMaps()">Google Maps'te Aç</button>
           </div>
         </div>
         <div id="projectsMapCanvas" class="map-canvas"></div>
         <div id="mapProjectChips" class="team-box" style="margin-top:12px;"></div>
+
+        <div style="margin-top:14px;overflow:auto;">
+          <table class="spec-table">
+            <thead>
+              <tr>
+                <th>Kod</th>
+                <th>Proje Adı</th>
+                <th>Grup</th>
+                <th>Enlem (Lat)</th>
+                <th>Boylam (Lng)</th>
+                <th>Direk</th>
+                <th>İşlem</th>
+              </tr>
+            </thead>
+            <tbody id="mapProjectsTableBody"></tbody>
+          </table>
+        </div>
       </div>
     </section>
 
@@ -1011,28 +1028,61 @@
     }
 
     async function renderProjectsMap(forceFit = false) {
-      const list = filteredVisibleProjects().filter(p => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
+      const allFiltered = filteredVisibleProjects();
+      const list = allFiltered.filter(p => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)));
       const badge = document.getElementById("mapEngineBadge");
       const chips = document.getElementById("mapProjectChips");
       const canvas = document.getElementById("projectsMapCanvas");
+      const tbody = document.getElementById("mapProjectsTableBody");
 
       chips.innerHTML = list.map(p => {
         const label = `${p.code} — ${p.name}`;
         return `<button class="btn-outline" style="font-size:.78rem;" onclick="focusProjectOnMap('${p.id}')">${escapeHtml(label)}</button>`;
       }).join("") || "<span style='color:var(--slate-500);font-size:.85rem;'>GPS koordinatı girilmiş proje bulunamadı.</span>";
 
+      if (tbody) {
+        tbody.innerHTML = allFiltered.map(p => {
+          const gName = getTeamById(p.teamId)?.name || "-";
+          const hasGps = Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng));
+          const latText = hasGps ? Number(p.lat).toFixed(6) : "GPS Yok";
+          const lngText = hasGps ? Number(p.lng).toFixed(6) : "GPS Yok";
+          return `
+            <tr>
+              <td><strong>${escapeHtml(p.code)}</strong></td>
+              <td>${escapeHtml(p.name)}</td>
+              <td>${escapeHtml(gName)}</td>
+              <td>${latText}</td>
+              <td>${lngText}</td>
+              <td>${(p.poles || []).length}</td>
+              <td>
+                <div class="row" style="gap:6px;">
+                  ${hasGps
+                    ? `<button class="btn-outline" style="padding:4px 8px;font-size:12px;" onclick="focusProjectOnMap('${p.id}')">Odakla</button>
+                       <a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" style="font-size:12px;align-self:center;">Google Maps</a>`
+                    : `<span style="color:var(--danger);font-size:12px;">Konum girilmemiş</span>`}
+                  <button class="btn-navy" style="padding:4px 8px;font-size:12px;" onclick="openProject('${p.id}')">Aç</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join("") || `<tr><td colspan="7">Filtreye uyan proje bulunamadı.</td></tr>`;
+      }
+
       const apiKey = (document.getElementById("gmapsApiKeyInput")?.value || localStorage.getItem(GMAPS_KEY_STORAGE) || "").trim();
 
       if (apiKey) {
         try {
           const maps = await loadGoogleMapsApi(apiKey);
-          badge.textContent = "Harita: Google Maps API (İğneli)";
+          badge.textContent = "Harita: Google Maps Uydu (İğneli)";
           if (!gmapsInstance) {
             gmapsInstance = new maps.Map(canvas, {
               center: { lat: 38.4891, lng: 43.3832 },
-              zoom: 10,
+              zoom: 12,
+              mapTypeId: "hybrid",
               mapTypeControl: true
             });
+          } else {
+            gmapsInstance.setMapTypeId("hybrid");
           }
           gmapsMarkers.forEach(m => m.setMap(null));
           gmapsMarkers = [];
@@ -1069,22 +1119,47 @@
           }
           return;
         } catch (err) {
-          badge.textContent = "Harita: OpenStreetMap (GMaps fallback)";
+          badge.textContent = "Harita: Uydu + Yol (GMaps fallback)";
           showToast(err.message);
         }
       } else {
-        badge.textContent = "Harita: OpenStreetMap (Ücretsiz)";
+        badge.textContent = "Harita: Uydu + Yol (Esri World Imagery)";
       }
 
       if (typeof L === "undefined") {
-        canvas.innerHTML = "<div style='padding:16px;'>Harita kütüphanesi yüklenemedi.</div>";
+        canvas.innerHTML = "<div style='padding:16px;color:#fff;'>Harita kütüphanesi yüklenemedi.</div>";
         return;
       }
       if (!leafletMap) {
-        leafletMap = L.map(canvas).setView([38.4891, 43.3832], 10);
-        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-          attribution: "&copy; OpenStreetMap"
-        }).addTo(leafletLayerGroup = L.layerGroup().addTo(leafletMap));
+        leafletMap = L.map(canvas).setView([38.4891, 43.3832], 12);
+
+        const satelliteLayer = L.tileLayer(
+          "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+          { attribution: "Tiles &copy; Esri", maxZoom: 19 }
+        );
+        const labelsLayer = L.tileLayer(
+          "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+          { attribution: "Esri Labels", maxZoom: 19, opacity: 0.85 }
+        );
+        const streetLayer = L.tileLayer(
+          "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+          { attribution: "&copy; OpenStreetMap", maxZoom: 19 }
+        );
+
+        satelliteLayer.addTo(leafletMap);
+        labelsLayer.addTo(leafletMap);
+
+        L.control.layers(
+          {
+            "Uydu + Yol/Etiket (Earth Tarzı)": L.layerGroup([satelliteLayer, labelsLayer]),
+            "Saf Uydu": satelliteLayer,
+            "Standart Yol Haritası": streetLayer
+          },
+          null,
+          { position: "topright" }
+        ).addTo(leafletMap);
+
+        leafletLayerGroup = L.layerGroup().addTo(leafletMap);
       } else if (!leafletLayerGroup) {
         leafletLayerGroup = L.layerGroup().addTo(leafletMap);
       }
@@ -1097,9 +1172,9 @@
         const title = `${p.code} — ${p.name}`;
         const marker = L.circleMarker([lat, lng], {
           radius: 8,
-          color: "#07192d",
+          color: "#ffffff",
           weight: 2,
-          fillColor: "#b45309",
+          fillColor: "#f59e0b",
           fillOpacity: 1
         });
         const labelIcon = L.divIcon({
@@ -1127,8 +1202,8 @@
 
       setTimeout(() => {
         leafletMap.invalidateSize();
-        if (forceFit && bounds.length === 1) leafletMap.setView(bounds[0], 14);
-        else if (forceFit && bounds.length > 1) leafletMap.fitBounds(bounds, { padding: [40, 40] });
+        if (forceFit && bounds.length === 1) leafletMap.setView(bounds[0], 15);
+        else if (forceFit && bounds.length > 1) leafletMap.fitBounds(bounds, { padding: [45, 45] });
       }, 60);
     }
 
@@ -1139,11 +1214,11 @@
       if (apiKey && gmapsInstance) {
         const pos = { lat: Number(p.lat), lng: Number(p.lng) };
         gmapsInstance.panTo(pos);
-        gmapsInstance.setZoom(15);
+        gmapsInstance.setZoom(16);
         return;
       }
       if (leafletMap) {
-        leafletMap.setView([Number(p.lat), Number(p.lng)], 15);
+        leafletMap.setView([Number(p.lat), Number(p.lng)], 16);
         leafletLayerGroup?.eachLayer(layer => {
           if (layer._projectId === projectId && layer.openPopup) layer.openPopup();
         });

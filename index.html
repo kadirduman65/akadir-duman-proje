@@ -517,6 +517,41 @@
       return m ? parseInt(m[0], 10) : 0;
     }
 
+    function getNextPoleNo(poles) {
+      if (!Array.isArray(poles) || poles.length === 0) return "1";
+      const lastPole = [...poles].sort((a, b) => poleNumOrder(b.no) - poleNumOrder(a.no))[0];
+      const raw = String(lastPole?.no ?? "").trim();
+      const match = raw.match(/^(.*?)(\d+)$/);
+      if (match) {
+        const prefix = match[1];
+        const num = parseInt(match[2], 10) + 1;
+        return `${prefix}${num}`;
+      }
+      return String(poleNumOrder(raw) + 1);
+    }
+
+    function filterNoList(val) {
+      const list = document.getElementById("fNoList");
+      if (!list) return;
+      const q = String(val || "").trim().toLowerCase();
+      let visible = 0;
+      Array.from(list.options).forEach(opt => {
+        const show = !q || opt.value.toLowerCase().includes(q);
+        opt.hidden = !show;
+        if (show) visible++;
+      });
+      list.classList.toggle("hidden", visible === 0);
+    }
+
+    document.addEventListener("click", (e) => {
+      const inp = document.getElementById("fNo");
+      const list = document.getElementById("fNoList");
+      if (!inp || !list) return;
+      if (e.target !== inp && e.target !== list) {
+        list.classList.add("hidden");
+      }
+    });
+
     function distanceKm(lat1, lon1, lat2, lon2) {
       const R = 6371;
       const toRad = d => d * Math.PI / 180;
@@ -1559,7 +1594,7 @@
 
     function openPoleModal(poleId = null) {
       const p = currentProject(), ex = poleId ? p.poles.find(x => x.id === poleId) : null;
-      const nextNo = ex ? String(ex.no) : String(p.poles.reduce((m, x) => Math.max(m, poleNumOrder(x.no)), 0) + 1);
+      const nextNo = ex ? String(ex.no) : getNextPoleNo(p.poles);
       const lastParentNo = !ex && p.poles.length
         ? [...p.poles].sort((a, b) => poleNumOrder(b.no) - poleNumOrder(a.no))[0].no
         : null;
@@ -1567,12 +1602,20 @@
       const opts = (arr, sel) => arr.map(v => `<option ${v === sel ? "selected" : ""}>${v}</option>`).join("");
       const rng = (min, max, sel) => Array.from({ length: max - min + 1 }, (_, i) => min + i).map(v => `<option value="${v}" ${v == sel ? "selected" : ""}>${v}</option>`).join("");
       const parents = `<option value="">Ana Çıkış (Yok)</option>` + p.poles.filter(x => !ex || x.id !== ex.id).map(x => `<option value="${escapeHtml(String(x.no))}" ${String(selectedParentNo) == String(x.no) ? "selected" : ""}>No ${escapeHtml(String(x.no))}</option>`).join("");
+      const noChoices = Array.from({ length: 100 }, (_, i) => String(i + 1))
+        .map(n => `<option value="${n}">${n}</option>`).join("");
       const cleanTag = String(ex?.tag ?? "").replace(/[^0-9]/g, "");
       document.getElementById("modalContent").innerHTML = `
         <h3 style="margin-top:0;color:var(--navy-950);">${ex ? "Direk Düzenle" : "Direk Ekle"}</h3>
         <div class="grid-3">
           <div><label>Çıkış Alınan Direk</label><select id="fParent">${parents}</select></div>
-          <div><label>No</label><input id="fNo" type="text" inputmode="text" value="${escapeHtml(nextNo)}" /></div>
+          <div style="position:relative;">
+            <label>No</label>
+            <input id="fNo" type="text" inputmode="text" placeholder="Yazın veya 1-100 seçin" value="${escapeHtml(nextNo)}" autocomplete="off" onfocus="filterNoList(this.value)" oninput="filterNoList(this.value)" />
+            <select id="fNoList" size="6" class="hidden" style="position:absolute;left:0;right:0;top:100%;z-index:80;box-shadow:0 8px 20px rgba(0,0,0,.18);" onchange="document.getElementById('fNo').value=this.value;this.classList.add('hidden');">
+              ${noChoices}
+            </select>
+          </div>
           <div><label>Etiket</label><input id="fTag" type="text" inputmode="numeric" pattern="[0-9]*" oninput="this.value=this.value.replace(/[^0-9]/g,'')" value="${escapeHtml(cleanTag)}" /></div>
           <div><label>Direk Tipi</label><select id="fPole">${opts(POLE_TYPES, ex?.poleType)}</select></div>
           <div><label>Konsol Tipi</label><select id="fConsole">${opts(CONSOLE_TYPES, ex?.consoleType ?? "null")}</select></div>

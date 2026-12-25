@@ -512,6 +512,11 @@
       return cleaned || "Proje";
     }
 
+    function poleNumOrder(no) {
+      const m = String(no ?? "").match(/\d+/);
+      return m ? parseInt(m[0], 10) : 0;
+    }
+
     function distanceKm(lat1, lon1, lat2, lon2) {
       const R = 6371;
       const toRad = d => d * Math.PI / 180;
@@ -543,7 +548,7 @@
           rev: 1, updatedAt: Date.now(), updatedBy: "admin",
           lat: 38.4891, lng: 43.3832, deletedAt: null, deletedBy: null,
           poles: [
-            { id: "p1", no: 1, parentNo: null, tag: "767585", poleType: "G-K1 (326 kg)", consoleType: "G-n 60 (4,34 kg)", consoleCount: 2, makizCount: 2, k1GergiCount: 1, armature: "Var", watt: "70W", meterCount: 1, meterMt: 15, meterPhase: "Monofaz", subCount: 2, subMt: 20, subPhase: "Trifaz", conductor: "2 X 16 + 25 mm²", note: "Ana çıkış direği" }
+            { id: "p1", no: "1", parentNo: null, tag: "767585", poleType: "G-K1 (326 kg)", consoleType: "G-n 60 (4,34 kg)", consoleCount: 2, makizCount: 2, k1GergiCount: 1, armature: "Var", watt: "70W", meterCount: 1, meterMt: 15, meterPhase: "Monofaz", subCount: 2, subMt: 20, subPhase: "Trifaz", conductor: "2 X 16 + 25 mm²", note: "Ana çıkış direği" }
           ]
         }]
       };
@@ -576,6 +581,11 @@
         updatedBy: p.updatedBy || p.ownerUid || "admin",
         poles: (p.poles || []).map(pole => ({
           ...pole,
+          no: String(pole.no ?? "1").trim() || "1",
+          parentNo: pole.parentNo !== null && pole.parentNo !== undefined && String(pole.parentNo).trim() !== ""
+            ? String(pole.parentNo).trim()
+            : null,
+          tag: String(pole.tag ?? "").replace(/[^0-9]/g, "").trim(),
           consoleType: pole.consoleType || "null",
           makizCount: Number.isFinite(Number(pole.makizCount)) ? Number(pole.makizCount) : 0,
           k1GergiCount: Number.isFinite(Number(pole.k1GergiCount)) ? Number(pole.k1GergiCount) : 0,
@@ -1463,9 +1473,10 @@
     function computeLayout(poles) {
       const coords = {};
       const depthOf = (pole, seen = new Set()) => {
-        if (!pole.parentNo || seen.has(pole.no)) return 0;
-        seen.add(pole.no);
-        const parent = poles.find(x => x.no === pole.parentNo);
+        const key = String(pole.no);
+        if (!pole.parentNo || seen.has(key)) return 0;
+        seen.add(key);
+        const parent = poles.find(x => String(x.no) === String(pole.parentNo));
         return parent ? depthOf(parent, seen) + 1 : 0;
       };
       const byDepth = {};
@@ -1481,7 +1492,7 @@
           const y = padY + idx * rowStep;
           const cardLines = buildPoleCardLines(pole);
           const cardH = 16 + cardLines.length * 12.5;
-          coords[pole.no] = { x, y, cardLines, cardH };
+          coords[String(pole.no)] = { x, y, cardLines, cardH };
           maxX = Math.max(maxX, x + 155);
           maxY = Math.max(maxY, y + cardH + 45);
         });
@@ -1548,20 +1559,21 @@
 
     function openPoleModal(poleId = null) {
       const p = currentProject(), ex = poleId ? p.poles.find(x => x.id === poleId) : null;
-      const nextNo = ex ? ex.no : (p.poles.reduce((m, x) => Math.max(m, x.no), 0) + 1);
+      const nextNo = ex ? String(ex.no) : String(p.poles.reduce((m, x) => Math.max(m, poleNumOrder(x.no)), 0) + 1);
       const lastParentNo = !ex && p.poles.length
-        ? [...p.poles].sort((a, b) => (b.no || 0) - (a.no || 0))[0].no
+        ? [...p.poles].sort((a, b) => poleNumOrder(b.no) - poleNumOrder(a.no))[0].no
         : null;
       const selectedParentNo = ex ? ex.parentNo : lastParentNo;
       const opts = (arr, sel) => arr.map(v => `<option ${v === sel ? "selected" : ""}>${v}</option>`).join("");
       const rng = (min, max, sel) => Array.from({ length: max - min + 1 }, (_, i) => min + i).map(v => `<option value="${v}" ${v == sel ? "selected" : ""}>${v}</option>`).join("");
-      const parents = `<option value="">Ana Çıkış (Yok)</option>` + p.poles.filter(x => !ex || x.id !== ex.id).map(x => `<option value="${x.no}" ${selectedParentNo == x.no ? "selected" : ""}>No ${x.no}</option>`).join("");
+      const parents = `<option value="">Ana Çıkış (Yok)</option>` + p.poles.filter(x => !ex || x.id !== ex.id).map(x => `<option value="${escapeHtml(String(x.no))}" ${String(selectedParentNo) == String(x.no) ? "selected" : ""}>No ${escapeHtml(String(x.no))}</option>`).join("");
+      const cleanTag = String(ex?.tag ?? "").replace(/[^0-9]/g, "");
       document.getElementById("modalContent").innerHTML = `
         <h3 style="margin-top:0;color:var(--navy-950);">${ex ? "Direk Düzenle" : "Direk Ekle"}</h3>
         <div class="grid-3">
           <div><label>Çıkış Alınan Direk</label><select id="fParent">${parents}</select></div>
-          <div><label>No</label><input id="fNo" type="number" value="${nextNo}" /></div>
-          <div><label>Etiket</label><input id="fTag" value="${escapeHtml(ex?.tag ?? "")}" /></div>
+          <div><label>No</label><input id="fNo" type="text" inputmode="text" value="${escapeHtml(nextNo)}" /></div>
+          <div><label>Etiket</label><input id="fTag" type="text" inputmode="numeric" pattern="[0-9]*" oninput="this.value=this.value.replace(/[^0-9]/g,'')" value="${escapeHtml(cleanTag)}" /></div>
           <div><label>Direk Tipi</label><select id="fPole">${opts(POLE_TYPES, ex?.poleType)}</select></div>
           <div><label>Konsol Tipi</label><select id="fConsole">${opts(CONSOLE_TYPES, ex?.consoleType ?? "null")}</select></div>
           <div><label>Konsol Adet</label><select id="fConsoleCount">${rng(0, 6, ex?.consoleCount ?? 1)}</select></div>
@@ -1590,11 +1602,12 @@
 
     function savePole(id) {
       const p = currentProject();
+      const parentVal = String(document.getElementById("fParent").value || "").trim();
       const data = {
         id: id || ("p-" + Date.now()),
-        no: parseInt(document.getElementById("fNo").value, 10) || 1,
-        parentNo: document.getElementById("fParent").value ? parseInt(document.getElementById("fParent").value, 10) : null,
-        tag: document.getElementById("fTag").value.trim(),
+        no: String(document.getElementById("fNo").value || "").trim() || "1",
+        parentNo: parentVal || null,
+        tag: String(document.getElementById("fTag").value || "").replace(/[^0-9]/g, "").trim(),
         poleType: document.getElementById("fPole").value,
         consoleType: document.getElementById("fConsole").value,
         consoleCount: parseInt(document.getElementById("fConsoleCount").value, 10),
@@ -1632,8 +1645,10 @@
       const grid = `<defs><pattern id="engGrid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M 24 0 L 0 0 0 24" fill="none" stroke="#e2e8f0" stroke-width="0.8"/></pattern></defs><rect width="${maxX}" height="${maxY}" fill="url(#engGrid)"/>`;
 
       const lines = poles.map(pole => {
-        if (!pole.parentNo || !coords[pole.parentNo]) return "";
-        const a = coords[pole.parentNo], b = coords[pole.no];
+        const pKey = pole.parentNo !== null && pole.parentNo !== undefined ? String(pole.parentNo) : "";
+        if (!pKey || !coords[pKey]) return "";
+        const a = coords[pKey], b = coords[String(pole.no)];
+        if (!b) return "";
         const midX = (a.x + b.x) / 2, midY = (a.y + b.y) / 2;
         return `
           <path d="M ${a.x} ${a.y} L ${midX} ${a.y} L ${midX} ${b.y} L ${b.x} ${b.y}" fill="none" stroke="#0b2545" stroke-width="2.4"/>
@@ -1643,7 +1658,8 @@
       }).join("");
 
       const nodes = poles.map(pole => {
-        const c = coords[pole.no];
+        const c = coords[String(pole.no)];
+        if (!c) return "";
         const cardLines = c.cardLines || buildPoleCardLines(pole);
         const cardH = c.cardH || (16 + cardLines.length * 12.5);
         const cardY = c.y + 24;
@@ -1657,8 +1673,8 @@
 
         return `
           <g style="cursor:pointer" onclick="openPoleModal('${pole.id}')">
-            <rect x="${c.x - 16}" y="${c.y - 16}" width="32" height="32" rx="2" fill="#0b2545" stroke="#07192d" stroke-width="2"/>
-            <text x="${c.x}" y="${c.y + 4}" font-size="11" font-weight="800" fill="#ffffff" text-anchor="middle">${pole.no}</text>
+            <rect x="${c.x - 18}" y="${c.y - 16}" width="36" height="32" rx="2" fill="#0b2545" stroke="#07192d" stroke-width="2"/>
+            <text x="${c.x}" y="${c.y + 4}" font-size="10.5" font-weight="800" fill="#ffffff" text-anchor="middle">${escapeHtml(String(pole.no))}</text>
             <line x1="${c.x}" y1="${c.y + 16}" x2="${c.x}" y2="${cardY}" stroke="#0b2545" stroke-width="1.4" stroke-dasharray="2,2"/>
             <rect x="${c.x - 90}" y="${cardY}" width="180" height="${cardH}" rx="4" fill="#ffffff" stroke="#0b2545" stroke-width="1.4"/>
             <rect x="${c.x - 90}" y="${cardY}" width="4" height="${cardH}" fill="#b45309"/>
@@ -1671,8 +1687,8 @@
 
       document.getElementById("poleTableBody").innerHTML = poles.map(pole => `
         <tr onclick="openPoleModal('${pole.id}')" style="cursor:pointer;">
-          <td><strong>${pole.no}</strong></td>
-          <td>${pole.parentNo ? "No " + pole.parentNo : "Ana"}</td>
+          <td><strong>${escapeHtml(String(pole.no))}</strong></td>
+          <td>${pole.parentNo ? "No " + escapeHtml(String(pole.parentNo)) : "Ana"}</td>
           <td>${escapeHtml(pole.tag || "-")}</td>
           <td>${escapeHtml(pole.poleType)}</td>
           <td>${escapeHtml(pole.consoleType || "null")} (${pole.consoleCount})</td>
@@ -1715,7 +1731,7 @@
       };
 
       poles.forEach(pole => {
-        const c = coords[pole.no];
+        const c = coords[String(pole.no)];
         if (!c) return;
         const cardLines = c.cardLines || buildPoleCardLines(pole);
         addText(c.x - 10, c.y, `NO ${pole.no}`, "DIREK", 8);
@@ -1724,8 +1740,9 @@
           addText(c.x - 36, c.y + 22 + idx * 10, ln, lyr, 5.5);
         });
 
-        if (pole.parentNo && coords[pole.parentNo]) {
-          const a = coords[pole.parentNo];
+        const pKey = pole.parentNo !== null && pole.parentNo !== undefined ? String(pole.parentNo) : "";
+        if (pKey && coords[pKey]) {
+          const a = coords[pKey];
           const midX = (a.x + c.x) / 2;
           addLine(a.x, a.y, midX, a.y, "HAT");
           addLine(midX, a.y, midX, c.y, "HAT");
@@ -1777,19 +1794,22 @@
         }
         const p = currentProject();
         if (!p) return;
-        let lastNo = p.poles.reduce((m, x) => Math.max(m, x.no), 0);
+        let lastOrder = p.poles.reduce((m, x) => Math.max(m, poleNumOrder(x.no)), 0);
+        let lastNo = p.poles.length ? p.poles[p.poles.length - 1].no : null;
         const imported = texts
-          .filter(t => /^NO\s*\d+/i.test(t.val) || /^Direk No:\s*\d+/i.test(t.val))
+          .filter(t => /^NO\s*\S+/i.test(t.val) || /^Direk No:\s*\S+/i.test(t.val))
           .map((t, idx) => {
-            const m = t.val.match(/(?:NO|Direk No:)\s*(\d+)\s*(.*)/i);
-            const no = m ? parseInt(m[1], 10) : (lastNo + 1);
-            const parentNo = lastNo > 0 ? lastNo : null;
-            lastNo = Math.max(lastNo, no);
+            const m = t.val.match(/(?:NO|Direk No:)\s*(\S+)\s*(.*)/i);
+            const no = m ? m[1].trim() : String(lastOrder + 1);
+            const parentNo = lastNo;
+            lastOrder = Math.max(lastOrder, poleNumOrder(no));
+            lastNo = no;
+            const rawTag = m ? m[2].trim().replace(/[^0-9]/g, "") : "";
             return {
               id: "dxf-" + Date.now() + "-" + idx,
               no,
               parentNo,
-              tag: m ? m[2].trim() : "",
+              tag: rawTag,
               poleType: POLE_TYPES[0],
               consoleType: "null",
               consoleCount: 0,
@@ -1864,8 +1884,10 @@
       doc.setDrawColor(11, 37, 69);
       doc.setLineWidth(0.7);
       poles.forEach(pole => {
-        if (!pole.parentNo || !coords[pole.parentNo]) return;
-        const a = coords[pole.parentNo], b = coords[pole.no];
+        const pKey = pole.parentNo !== null && pole.parentNo !== undefined ? String(pole.parentNo) : "";
+        if (!pKey || !coords[pKey]) return;
+        const a = coords[pKey], b = coords[String(pole.no)];
+        if (!b) return;
         const x1 = offX + a.x * scale, y1 = offY + a.y * scale;
         const x2 = offX + b.x * scale, y2 = offY + b.y * scale;
         const mx = (x1 + x2) / 2;
@@ -1884,17 +1906,18 @@
       });
 
       poles.forEach(pole => {
-        const c = coords[pole.no];
+        const c = coords[String(pole.no)];
+        if (!c) return;
         const cx = offX + c.x * scale, cy = offY + c.y * scale;
-        const rw = 10, rh = 10;
+        const rw = 12, rh = 10;
         doc.setFillColor(11, 37, 69);
         doc.setDrawColor(7, 25, 45);
         doc.setLineWidth(0.5);
         doc.rect(cx - rw / 2, cy - rh / 2, rw, rh, "FD");
         doc.setTextColor(255, 255, 255);
         doc.setFont("helvetica", "bold");
-        doc.setFontSize(7.2);
-        doc.text(String(pole.no), cx, cy + 2.4, { align: "center" });
+        doc.setFontSize(6.8);
+        doc.text(asciiSafe(String(pole.no)), cx, cy + 2.4, { align: "center" });
 
         const lines = (c.cardLines || buildPoleCardLines(pole)).map(asciiSafe);
         const cardW = 58;
@@ -1922,8 +1945,8 @@
       });
 
       const tableRows = poles.map(pole => [
-        String(pole.no),
-        pole.parentNo ? `No ${pole.parentNo}` : "Ana",
+        asciiSafe(String(pole.no)),
+        pole.parentNo ? `No ${asciiSafe(String(pole.parentNo))}` : "Ana",
         asciiSafe(pole.tag || "-"),
         asciiSafe(pole.poleType),
         asciiSafe(`${pole.consoleType || "null"} (${pole.consoleCount})`),
